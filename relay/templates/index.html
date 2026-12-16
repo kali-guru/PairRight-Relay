@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f8f8f2" />
+    <title>PairRight Relay</title>
+    <link rel="icon" href="/static/mark.svg" />
+    <link rel="stylesheet" href="/static/app.css" />
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <svg class="sprites" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+      </symbol>
+      <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" /></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8-8-3Zm8 3L21 3" /></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24">
+        <path d="M14 3H5v18h14V8l-5-5Zm0 0v6h5M8 14h8m-8 3h5" />
+      </symbol>
+      <symbol id="i-text" viewBox="0 0 24 24">
+        <path d="M21 12a9 9 0 0 1-12 8.5L3 21l.8-5a9 9 0 1 1 17.2-4ZM8 10h8m-8 4h5" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5l8-3Zm-4 9 3 3 5-5" />
+      </symbol>
+    </svg>
+    <header>
+      <div class="container bar">
+        <div class="brand">
+          <img src="/static/mark.svg" alt="" width="40" height="40" />PairRight <span>Relay</span>
+        </div>
+        <div id="visitor"><button class="quiet" id="guide">How it works</button></div>
+        <nav id="member" hidden>
+          <button class="quiet" id="profile"></button>
+          <button id="lock" class="secondary">
+            <svg><use href="#i-lock" /></svg>Lock
+          </button>
+        </nav>
+      </div>
+    </header>
+    <main class="container">
+      <noscript>Enable JavaScript for browser encryption.</noscript>
+      <p role="alert" class="notice" id="error" hidden></p>
+      <p role="status" class="notice good" id="note" hidden></p>
+      <section id="entry">
+        <div class="intro">
+          <div class="eyebrow">
+            <svg><use href="#i-lock" /></svg> End-to-end encrypted
+          </div>
+          <h1>Send it to the <br /><em>right person.</em></h1>
+          <p>
+            Share photos, videos, documents and messages across networks. Check who joined before you
+            send.
+          </p>
+          <img
+            class="landscape"
+            src="/static/route.svg"
+            alt="An encrypted envelope travels from a laptop to a phone"
+          />
+        </div>
+        <section class="card account">
+          <div id="modes" class="segments">
+            <button data-mode="create" aria-pressed="true">Create account</button>
+            <button data-mode="unlock" aria-pressed="false">Unlock</button>
+          </div>
+          <h2 id="formTitle">Create your identity</h2>
+          <p id="formIntro">
+            Your private keys stay in this browser. Save a backup after setup to use another device.
+          </p>
+          <form id="login">
+            <label id="userLabel"
+              >Username<input
+                title="Start with a lowercase letter and use 3 to 24 lowercase letters, digits or underscores"
+                id="name"
+                required
+                maxlength="24"
+                minlength="3"
+                pattern="[a-z][a-z0-9_]{2,23}"
+                placeholder="e.g. river_01"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+            /></label>
+            <label id="restoreLabel" hidden
+              >Encrypted backup<input id="backup" type="file" accept=".pairright,.json"
+            /></label>
+            <label
+              >Key passphrase<input
+                id="password"
+                type="password"
+                required
+                minlength="12"
+                maxlength="256"
+                autocomplete="new-password"
+                placeholder="At least 12 characters"
+            /></label>
+            <label id="confirmLabel"
+              >Confirm passphrase<input
+                id="confirm"
+                type="password"
+                required
+                autocomplete="new-password"
+            /></label>
+            <button id="submitAuth" type="submit">Create account</button>
+          </form>
+          <button id="restore" class="quiet">Restore a key backup</button>
+        </section>
+      </section>
+      <section id="workspace" hidden>
+        <div class="heading">
+          <h1>Transfers</h1>
+          <div class="eyebrow">
+            <svg><use href="#i-lock" /></svg> End-to-end encrypted
+          </div>
+        </div>
+        <div class="columns">
+          <section class="card compose">
+            <h2>
+              <svg><use href="#i-send" /></svg> Send
+            </h2>
+            <form id="composer">
+              <div class="segments" id="types">
+                <button type="button" data-kind="file" aria-pressed="true">
+                  <svg><use href="#i-file" /></svg>File
+                </button>
+                <button type="button" data-kind="text" aria-pressed="false">
+                  <svg><use href="#i-text" /></svg>Message
+                </button>
+              </div>
+              <label class="drop" id="drop">
+                <input type="file" id="file" aria-label="Choose a file" />
+                <b id="picked">Choose a file or drop it here</b>
+                <span>Photos, videos or documents up to 25&nbsp;MiB</span>
+              </label>
+              <label hidden id="writing">
+                <textarea
+                  id="message"
+                  aria-label="Message"
+                  maxlength="16000"
+                  placeholder="Write a private message…"
+                ></textarea>
+              </label>
+              <button>Create pairing code</button>
+            </form>
+            <div id="pending" hidden>
+              <strong id="sending"></strong>
+              <div id="codeView">
+                <p>
+                  Share this code privately with your recipient. It expires in 10 minutes and works once.
+                </p>
+                <div class="codeBox">
+                  <code id="code"></code><button class="secondary" id="copy">Copy</button>
+                </div>
+                <p class="wait">Waiting for someone to join…</p>
+              </div>
+              <div id="approveView" hidden>
+                <h3 id="joinedName"></h3>
+                <p>Compare these digits with your recipient over a trusted call or in person.</p>
+                <code class="digits" id="compare"></code>
+                <label class="tick"
+                  ><input type="checkbox" id="matched" /> The username and digits match</label
+                >
+                <button disabled id="approve">Approve and send</button>
+              </div>
+              <button class="quiet" id="cancel">Cancel transfer</button>
+            </div>
+          </section>
+          <section class="card receive">
+            <h2>
+              <svg><use href="#i-in" /></svg> Receive
+            </h2>
+            <form id="join">
+              <label
+                >Enter the sender’s code<input
+                  id="pair"
+                  placeholder="XXXX XXXX XXXX"
+                  required
+                  autocomplete="off"
+                  autocapitalize="characters"
+                  spellcheck="false"
+                  maxlength="20"
+              /></label>
+              <button>Join transfer</button>
+            </form>
+            <div hidden id="waiting">
+              <h3 id="waitingName"></h3>
+              <p>Tell the sender these digits. Wait for their approval.</p>
+              <code class="digits" id="waitingDigits"></code
+              ><button id="leave" class="quiet">Leave transfer</button>
+            </div>
+            <img src="/static/route.svg" alt="" />
+          </section>
+        </div>
+        <section class="history">
+          <div class="heading">
+            <h2>Activity</h2>
+            <div class="segments" id="filters">
+              <button data-filter="all" aria-pressed="true">All</button>
+              <button data-filter="in" aria-pressed="false">Inbox</button>
+              <button data-filter="out" aria-pressed="false">Sent</button>
+            </div>
+          </div>
+          <div id="history" class="card"></div>
+        </section>
+      </section>
+      <footer>
+        <span>PairRight Relay · Self-hosted</span>
+        <button class="quiet" id="authority">Relay fingerprint</button>
+      </footer>
+    </main>
+    <dialog id="detail" aria-labelledby="dialogTitle">
+      <div class="heading">
+        <h2 id="dialogTitle"></h2>
+        <button class="secondary" id="close">Close</button>
+      </div>
+      <div id="content"></div>
+      <p id="dialogError" role="alert" hidden></p>
+    </dialog>
+  </body>
+</html>

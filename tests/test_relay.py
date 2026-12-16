@@ -1,0 +1,327 @@
+"""Protocol and storage checks with test-only identities and disposable data."""
+
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from secrets import token_bytes
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+from relay import connect, create_app, pki
+from relay.pki import digest, encode, frame, sign, spki
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.delenv("PAIRRIGHT_CA_PASSWORD", raising=False)
+    monkeypatch.delenv("PAIRRIGHT_HTTPS", raising=False)
+    server = create_app(tmp_path)
+    server.testing = True
+    return server
+
+
+@lru_cache
+def wrapping(name):
+    return spki(
+        rsa.generate_private_key(public_exponent=65537, key_size=3072).public_key()
+    )
+
+
+def signing():
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+class Client:
+    def __init__(self, app, name):
+        self.http = app.test_client()
+        self.name = name
+        self.key = signing()
+        self.root = app.config["ROOT_KEY"]
+        self.id = None
+        self.cert = self.post("identity", **self.identity("create", self.key))["cert"]
+        self.id = self.cert["id"]
+
+    def identity(self, action, new_key=None, wrap=None):
+        nonce = self.post("challenge", name=self.name)["nonce"]
+        a = spki(new_key.public_key()) if new_key else ""
+        b = (wrap or wrapping(self.name)) if new_key else ""
+        body = frame("account", self.root, action, self.name, nonce, a, b)
+        return {
+            "name": self.name,
+            "action": action,
+            "nonce": nonce,
+            "sign": a,
+            "wrap": b,
+            "proof": sign(self.key, body),
+            "newProof": sign(new_key, body) if new_key else "",
+        }
+
+    def post(self, path, status=200, **fields):
+        r = self.http.post(
+            "/api/" + path,
+            json={"actor": self.id, **fields},
+            headers={"X-PairRight": "1"},
+        )
+        assert r.status_code == status, r.get_json()
+        return r.get_json()
+
+    def pair(self, receiver):
+        invite = self.post("invite")
+        assert receiver.post("join", code=invite["code"])["sender"] == self.cert
+        return invite["id"]
+
+    def packet(self, tid, receiver):
+        # Relay performs no client decryption. Browser tests use real ciphertext.
+        iv, wrapped, data = (
+            encode(token_bytes(12)),
+            encode(token_bytes(384)),
+            token_bytes(60),
+        )
+        msg = frame("package", tid, self.id, receiver.id, iv, wrapped, digest(data))
+        return {
+            "id": tid,
+            "recipient": receiver.id,
+            "iv": iv,
+            "wrapped": wrapped,
+            "ciphertext": encode(data),
+            "signature": sign(self.key, msg),
+        }
+
+
+@pytest.fixture
+def users(app):
+    return Client(app, "alice"), Client(app, "bob"), Client(app, "eve")
+
+
+def test_certificate_authority(app, users):
+    alice, _, _ = users
+    root = app.config["ROOT"].public_key()
+    assert pki.validate(root, alice.cert) == alice.key.public_key()
+    with pytest.raises(pki.Rejected, match="Signature"):
+        pki.validate(signing().public_key(), alice.cert)
+    with pytest.raises(pki.Rejected, match="Signature"):
+        pki.validate(root, {**alice.cert, "name": "eve"})
+
+
+def test_lock_unlock_and_consume(users):
+    alice, _, _ = users
+    payload = alice.identity("unlock")
+    alice.post("logout")
+    alice.post("list", 401)
+    assert alice.post("identity", **payload)["cert"] == alice.cert
+    alice.post("identity", 403, **payload)
+
+
+def test_expired_challenge(users, monkeypatch):
+    alice, _, _ = users
+    payload = alice.identity("unlock")
+    stamp = pki.now()
+    monkeypatch.setattr("relay.api.now", lambda: stamp + 121)
+    alice.post("identity", 403, **payload)
+
+
+def test_incorrect_identity_proof_is_consumed(users):
+    alice, _, eve = users
+    original = alice.identity("unlock")
+    wrong = {
+        **original,
+        "proof": sign(
+            eve.key,
+            frame("account", alice.root, "unlock", "alice", original["nonce"], "", ""),
+        ),
+    }
+    eve.post("identity", 403, **wrong)
+    alice.post("identity", 403, **original)
+
+
+def test_taken_name(users):
+    alice, _, _ = users
+    alice.post("identity", 409, **alice.identity("create", signing()))
+
+
+def test_one_claim_only(users):
+    alice, bob, eve = users
+    code = alice.post("invite")["code"]
+    alice.post("join", 404, code=code)
+
+    def claim(user):
+        return user.http.post(
+            "/api/join",
+            headers={"X-PairRight": "1"},
+            json={"actor": user.id, "code": code},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(claim, [bob, eve])) == [200, 404]
+
+
+def test_no_data_before_approval(users):
+    alice, bob, eve = users
+    tid = alice.pair(eve)
+    assert eve.post("list")["entries"][0]["sent"] is None
+    eve.post("open", 403, id=tid)
+    alice.post("send", 409, **alice.packet(tid, bob))
+    alice.post("cancel", id=tid)
+    assert eve.post("list")["entries"] == []
+
+
+@pytest.mark.parametrize(
+    "field,size", [("signature", 64), ("iv", 12), ("wrapped", 384), ("ciphertext", 80)]
+)
+def test_modified_package(users, field, size):
+    alice, bob, _ = users
+    tid = alice.pair(bob)
+    body = alice.packet(tid, bob)
+    body[field] = encode(token_bytes(size))
+    alice.post("send", 403, **body)
+    bob.post("open", 403, id=tid)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("iv", "!"),
+        ("signature", "YQ=="),
+        ("wrapped", None),
+        ("ciphertext", []),
+        ("iv", {}),
+        ("id", "123xyz"),
+    ],
+)
+def test_malformed_data(users, field, value):
+    alice, bob, _ = users
+    tid = alice.pair(bob)
+    body = alice.packet(tid, bob)
+    body[field] = value
+    alice.post("send", 400, **body)
+
+
+def test_receipt_and_ownership(users):
+    alice, bob, eve = users
+    tid = alice.pair(bob)
+    body = alice.packet(tid, bob)
+    checksum = alice.post("send", **body)["digest"]
+    alice.post("send", 409, **body)
+    assert bob.post("open", id=tid)["ciphertext"] == body["ciphertext"]
+    alice.post("open", 403, id=tid)
+    eve.post("open", 404, id=tid)
+    eve.post("cancel", 404, id=tid)
+    assert not eve.post("list")["entries"]
+    proof = frame("verified", tid, alice.id, bob.id, checksum)
+    bob.post("receipt", 403, id=tid, receipt=sign(eve.key, proof))
+    receipt = sign(bob.key, proof)
+    bob.post("receipt", id=tid, receipt=receipt)
+    bob.post("receipt", id=tid, receipt=sign(bob.key, proof))
+    assert alice.post("list")["entries"][0]["receipt"] == receipt
+
+
+def test_expiry_and_purge(app, users, monkeypatch):
+    alice, bob, _ = users
+    tid = alice.pair(bob)
+    alice.post("send", **alice.packet(tid, bob))
+    alice.post("invite")
+    stamp = pki.now()
+    monkeypatch.setattr(pki, "now", lambda: stamp + 601)
+    assert len(bob.post("list")["entries"]) == 1
+    assert len(alice.post("list")["entries"]) == 1
+    monkeypatch.setattr(pki, "now", lambda: stamp + 86401)
+    assert "Removed 1" in app.test_cli_runner().invoke(args=["purge"]).output
+
+
+def test_rotation_and_retirement(app, users):
+    alice, bob, _ = users
+    original = alice.id
+    alice.pair(bob)
+    replacement = signing()
+    new = alice.post(
+        "identity", **alice.identity("rotate", replacement, wrapping("after"))
+    )["cert"]
+    assert new["id"] != original
+    assert (
+        new["sign"] == spki(replacement.public_key())
+        and new["wrap"] != alice.cert["wrap"]
+    )
+    alice.post("identity", 403, **alice.identity("unlock"))
+    bob.post("status", 403, nonce="a" * 32, id=original)
+    assert not bob.post("list")["entries"]
+    with connect(app.config["DATABASE"]) as db:
+        assert (
+            db.execute("SELECT state FROM certs WHERE id=?", (original,)).fetchone()[0]
+            == "retired"
+        )
+
+
+def test_failed_rotation_keeps_original(users):
+    alice, bob, _ = users
+    alice.pair(bob)
+    payload = alice.identity("rotate", signing(), wrapping("after"))
+    payload["newProof"] = encode(token_bytes(64))
+    alice.post("identity", 403, **payload)
+    assert alice.post("list")["entries"]
+    assert alice.post("identity", **alice.identity("unlock"))["cert"] == alice.cert
+
+
+@pytest.mark.parametrize("method", ["cli", "self"])
+def test_revocation(app, users, method):
+    alice, bob, _ = users
+    tid = alice.pair(bob)
+    body = alice.packet(tid, bob)
+    if method == "self":
+        bob.post("identity", **bob.identity("revoke"))
+    else:
+        assert app.test_cli_runner().invoke(args=["revoke", "bob"]).exit_code == 0
+    alice.post("status", 403, id=bob.id, nonce="a" * 32)
+    alice.post("send", 404, **body)
+    bob.post("list", 401)
+    bob.post("identity", 403, **bob.identity("unlock"))
+    bob.post("identity", 403, **bob.identity("rotate", signing(), wrapping("after")))
+
+
+def test_expired_certificate_only_renewable_in_grace(users, monkeypatch):
+    alice, bob, _ = users
+    stamp = max(alice.cert["end"], bob.cert["end"]) + 1
+    monkeypatch.setattr(pki, "now", lambda: stamp)
+    monkeypatch.setattr("relay.api.now", lambda: stamp)
+    alice.post("identity", 403, **alice.identity("unlock"))
+    alice.post("identity", **alice.identity("rotate", signing(), wrapping("after")))
+    monkeypatch.setattr(pki, "now", lambda: stamp + 31 * 86400)
+    bob.post("identity", 403, **bob.identity("rotate", signing(), wrapping("after2")))
+
+
+def test_request_policy_and_limits(app):
+    client = app.test_client()
+    assert client.post("/api/root", json={}).status_code == 403
+    h = {"X-PairRight": "1"}
+    assert (
+        client.post(
+            "/api/root", headers={**h, "Sec-Fetch-Site": "cross-site"}, json={}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post("/api/join", headers=h, json={"code": "x" * 17000}).status_code
+        == 413
+    )
+    for _ in range(20):
+        assert client.post("/api/join", headers=h, json={}).status_code == 401
+    assert client.post("/api/join", headers=h, json={}).status_code == 429
+
+
+def test_persistent_root(app, tmp_path):
+    assert b"ENCRYPTED PRIVATE KEY" in (tmp_path / "authority.pem").read_bytes()
+    assert create_app(tmp_path).config["ROOT_KEY"] == app.config["ROOT_KEY"]
+    (tmp_path / "authority.pem").unlink()
+    with pytest.raises(RuntimeError, match="missing"):
+        create_app(tmp_path)
+
+
+def test_https_requires_external_secret_and_secure_cookie(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAIRRIGHT_HTTPS", "1")
+    monkeypatch.delenv("PAIRRIGHT_CA_PASSWORD", raising=False)
+    with pytest.raises(RuntimeError, match="PAIRRIGHT_CA_PASSWORD"):
+        create_app(tmp_path)
+    monkeypatch.setenv("PAIRRIGHT_CA_PASSWORD", "secure-configuration-fixture-only-123")
+    server = create_app(tmp_path)
+    user = Client(server, "alice")
+    assert user.http.get_cookie("pairright_session").secure
+    assert not (tmp_path / "local-unlock.key").exists()

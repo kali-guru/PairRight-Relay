@@ -1,0 +1,31 @@
+name: pairright-https
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      PAIRRIGHT_HTTPS: "1"
+      PAIRRIGHT_CA_PASSWORD: ${PAIRRIGHT_CA_PASSWORD:?Set a random CA password in .env}
+    volumes:
+      - identities:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?Set the public relay domain in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+    depends_on:
+      relay:
+        condition: service_healthy
+volumes:
+  identities:
+  tls:

@@ -1,0 +1,6 @@
+{$RELAY_DOMAIN} {
+    request_body {
+        max_size 38MB
+    }
+    reverse_proxy relay:8080
+}

@@ -1,0 +1,42 @@
+name: PairRight checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+      - run: node --test tests/client.test.js
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m tests.browser
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait
+      - name: Check health and persistence across restarts
+        run: |
+          curl --fail http://127.0.0.1:8080/health
+          root=$(docker compose exec -T relay python -m flask --app relay fingerprint)
+          test -n "$root"
+          docker compose up --force-recreate -d --wait
+          test "$root" = "$(docker compose exec -T relay python -m flask --app relay fingerprint)"
+      - name: Check HTTPS service configuration
+        run: |
+          echo share.example.org | python configure.py
+          docker compose -f compose.https.yaml config -q
+          docker compose -f compose.https.yaml run --no-deps --rm caddy caddy validate --config /etc/caddy/Caddyfile
+      - if: always()
+        run: docker compose logs && docker compose down
