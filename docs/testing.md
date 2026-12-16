@@ -8,7 +8,11 @@ Install the development dependencies and run the checks in the README. Each Pyth
 
 | Test | Expected observation | What it checks |
 | --- | --- | --- |
-| Browser exchange | A Unicode message arrives and a document returns with identical bytes | Both users can send and receive |
+| Browser exchange | A Unicode message arrives by code. A PDF and text file return together with identical bytes after a decline and a fresh request | Both users can send and receive |
+| Discovery | A hidden recipient cannot be selected. Only the target can accept. Hiding, session end and timeouts remove pending requests | Consent and visibility lifetime |
+| Bundle validation | Excess files, inconsistent lengths and trailing bytes are rejected | No partial delivery of malformed bundles |
+| Certificate tools | A PDF gets a file-type hint. The exported PairRight JSON verifies and the old key appears as retired after rotation | Separating account identity from document content |
+| Database upgrade | An existing pairing survives additive schema setup with the original authority | Existing local data can still be used |
 | Browser storage check | Sample message, file bytes, file name, passphrase and full invitation code are absent from the serialized database | These test values were kept out of the relay database |
 | Backup and restore | A new profile can open the pending file after local restore | Encrypted key portability |
 | Modified package | Changing ciphertext, IV, wrapped key or signature prevents release | Sender authorization covers the encrypted package and context |
@@ -31,7 +35,7 @@ node --test tests/client.test.js
 ## Live walkthrough
 
 1. Confirm the relay fingerprint on both devices. Use two different profiles named Alice and Bob. Register their usernames in lowercase. Make a third disposable test account for the unexpected recipient demonstration.
-2. Send a short message. Point out the matching digits, approval step, recipient verification and signed receipt. Download the receipt. Reverse roles and send a photo. Open the photo after decryption.
+2. Send a short message. Point out the matching digits, approval step, recipient verification and signed receipt. Download the receipt. Reverse roles. On Receive, choose Make me visible. Request a transfer from the other profile. Decline once, try again, then accept and compare the digits. Send a photo and a text file together. Open both after decryption.
 3. Start a fresh pairing using sample content. Have the third test account join instead of Bob. Show the unexpected name. Cancel without approving and confirm that the item disappears from both lists.
 4. Save anything needed from the test accounts. Rotate a disposable identity and confirm its old backup no longer signs in. Revoke a disposable identity and show that it can no longer sign in.
 5. Run the automated checks above to show rejection of changed content, signatures and untrusted certificates. Record the actual results and limitations of your own run.

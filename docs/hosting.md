@@ -2,7 +2,7 @@
 
 ## Choose a deployment
 
-For a one-computer demo, use the default Compose file or the Python steps in the README. The default Docker project uses a dedicated volume and localhost port 8080. For a demonstration across networks, both participants need to reach the same HTTPS address. A mobile phone cannot connect to a laptop through the phone's own localhost.
+For a one-computer demo, run `sh start.sh` or follow the Python steps in the README. The launcher supports Docker Engine without Compose. It does not configure public hosting. The default Docker project uses a dedicated volume and localhost port 8080. For a demonstration across networks, both participants need to reach the same HTTPS address. A mobile phone cannot connect to a laptop through the phone's own localhost.
 
 The standalone HTTPS Compose file uses a different volume and authority. Choose your deployment **before** registering accounts. A backup from a different authority will fail the root check.
 
@@ -34,11 +34,11 @@ docker compose -f compose.https.yaml exec relay python -m flask --app relay fing
 | RELAY_DOMAIN | Public hostname for the Caddy example. |
 | CHROME_PATH | Optional browser executable used only by the UI test. |
 
-This version uses one application worker, SQLite transactions and in-memory JSON encoding of each transfer. Base64 adds about one third to the network payload. Budget server and client memory for multiple copies. The server limits each sender to 100 retained packages, 128 MiB of ciphertext and five open invitations. The demo rates requests by direct client address. A reverse proxy can cause multiple visitors to share a limit. These limits do not bound total disk use across registrations.
+This version uses one application worker, SQLite transactions and in-memory JSON encoding of each transfer. Base64 adds about one third to the network payload. Budget server and client memory for multiple copies. The server limits each sender to 100 retained packages, 128 MiB of ciphertext and five open invitations or requests in total. The demo rates requests by direct client address. A reverse proxy can cause multiple visitors to share a limit. These limits do not bound total disk use across registrations.
 
 ### Operator commands
 
-Use the appropriate Compose file for your installation. For the HTTPS version insert the same -f option as above after compose.
+For the local Docker-only launcher, replace `docker compose exec relay` with `docker exec pairright-local` in these commands. For Compose, use the appropriate Compose file for your installation. For the HTTPS version insert the same -f option as above after compose.
 
 ~~~sh
 docker compose exec relay python -m flask --app relay fingerprint

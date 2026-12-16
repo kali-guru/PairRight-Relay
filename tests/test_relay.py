@@ -325,3 +325,120 @@ def test_https_requires_external_secret_and_secure_cookie(tmp_path, monkeypatch)
     user = Client(server, "alice")
     assert user.http.get_cookie("pairright_session").secure
     assert not (tmp_path / "local-unlock.key").exists()
+
+
+def test_discovery_opt_in_and_consent(users):
+    alice, bob, eve = users
+    assert not alice.post("list")["available"]
+    alice.post("request", 404, recipient=bob.id)
+    bob.post("visibility", 400, enabled="yes")
+    until = bob.post("visibility", enabled=True)["until"]
+    assert 0 < until - pki.now() <= 300
+    assert bob.post("list")["available"] == []
+    bob.post("request", 404, recipient=bob.id)
+    assert alice.post("list")["available"] == [{"name": "bob", "id": bob.id}]
+    tid = alice.post("request", recipient=bob.id)["id"]
+    alice.post("request", 409, recipient=bob.id)
+    assert not bob.post("list")["entries"]
+    assert not eve.post("list")["offers"]
+    assert not eve.post("list")["certificates"]
+    packet = alice.packet(tid, bob)
+    alice.post("send", 404, **packet)
+    eve.post("cancel", 404, id=tid)
+    alice.post("accept", 404, id=tid)
+    eve.post("accept", 404, id=tid)
+    another = eve.post("request", recipient=bob.id)["id"]
+    assert bob.post("accept", id=tid) == {"id": tid, "sender": alice.cert}
+    bob.post("accept", 404, id=tid)
+    bob.post("accept", 404, id=another)
+    assert not eve.post("list")["offers"]
+    assert not alice.post("list")["available"]
+    bob.post("visibility", 409, enabled=True)
+    alice.post("send", 409, **alice.packet(tid, eve))
+    alice.post("send", **packet)
+    state = bob.post("list")
+    assert state["entries"][0]["byte_size"] == 60
+    assert state["visible_until"] is None
+    assert "ciphertext" not in state["entries"][0]
+    assert bob.post("open", id=tid)["ciphertext"] == packet["ciphertext"]
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["decline", "withdraw", "hide", "logout", "sender_logout", "join", "revoke"],
+)
+def test_unanswered_request_cleanup(users, action):
+    alice, bob, eve = users
+    bob.post("visibility", enabled=True)
+    tid = alice.post("request", recipient=bob.id)["id"]
+    if action == "decline":
+        bob.post("cancel", id=tid)
+    elif action == "withdraw":
+        alice.post("cancel", id=tid)
+    elif action == "hide":
+        bob.post("visibility", enabled=False)
+    elif action == "join":
+        eve.pair(bob)
+        code = alice.post("invite")["code"]
+        bob.post("join", 409, code=code)
+    elif action == "revoke":
+        bob.post("identity", **bob.identity("revoke"))
+    else:
+        (bob if action == "logout" else alice).post("logout")
+    if action != "sender_logout":
+        assert not alice.post("list")["offers"]
+    if action not in ("logout", "revoke"):
+        bob.post("accept", 404, id=tid)
+    assert bool(eve.post("list")["available"]) == (
+        action in ("decline", "withdraw", "sender_logout")
+    )
+
+
+def test_visibility_and_offer_timeouts(users, monkeypatch):
+    alice, bob, _ = users
+    stamp = pki.now()
+    for name in ("relay.api.now", "relay.pki.now"):
+        monkeypatch.setattr(name, lambda: stamp)
+    assert bob.post("visibility", enabled=True)["until"] == stamp + 300
+    offer = alice.post("request", recipient=bob.id)
+    assert offer["expires"] == stamp + 120
+    stamp += 120
+    assert not bob.post("list")["offers"]
+    bob.post("accept", 404, id=offer["id"])
+    stamp += 160
+    assert alice.post("request", recipient=bob.id)["expires"] == stamp + 20
+    stamp += 20
+    assert not alice.post("list")["available"]
+    assert not bob.post("list")["offers"]
+    alice.post("request", 404, recipient=bob.id)
+
+
+def test_only_own_key_history(users):
+    alice, bob, _ = users
+    original = alice.id
+    bob.post("visibility", enabled=True)
+    alice.post("request", recipient=bob.id)
+    alice.id = alice.post(
+        "identity", **alice.identity("rotate", signing(), wrapping("after"))
+    )["cert"]["id"]
+    assert not bob.post("list")["offers"]
+    keys = alice.post("key-history", name="bob")["keys"]
+    assert [(k["id"], k["state"]) for k in keys] == [
+        (alice.id, "active"),
+        (original, "retired"),
+    ]
+    assert set(keys[0]) == {"id", "start", "end", "state"}
+    assert [k["id"] for k in bob.post("key-history")["keys"]] == [bob.id]
+    alice.post("logout")
+    alice.post("key-history", 401)
+
+
+def test_discovery_migration_preserves_pending_invite(app, users):
+    alice, bob, _ = users
+    invite = alice.post("invite")
+    with connect(app.config["DATABASE"]) as db:
+        db.executescript("DROP TABLE offers; DROP TABLE availability;")
+    replacement = create_app(app.config["DATABASE"].parent)
+    assert replacement.config["ROOT_KEY"] == alice.root
+    assert bob.post("join", code=invite["code"])["sender"] == alice.cert
+    assert not alice.post("list")["available"]

@@ -67,11 +67,13 @@ def cert_by_id(serial, renewal=False):
 def actor():
     token = request.cookies.get(COOKIE, "")
     row = one(
-        "SELECT cert FROM sessions WHERE token=? AND expires>?",
+        "SELECT cert,expires FROM sessions WHERE token=? AND expires>?",
         digest(token.encode()),
         now(),
     )
     require(row, "Session ended. Unlock your account again.", 401)
+    g.session_hash = digest(token.encode())
+    g.session_expires = row["expires"]
     cert = cert_by_id(row["cert"])
     require(cert["id"] == g.body.get("actor"), "Identity changed. Unlock again.", 401)
     return cert
@@ -195,16 +197,112 @@ def status():
     return jsonify(proof=sign(root(), frame("active", serial, nonce)))
 
 
+@api.post("/key-history")
+def key_history():
+    owner = actor()
+    rows = g.db.execute(
+        "SELECT id, start, end, state FROM certs WHERE name=? ORDER BY rowid DESC",
+        (owner["name"],),
+    )
+    return jsonify(keys=[dict(row) for row in rows])
+
+
+def check_capacity(sender):
+    count = one(
+        """SELECT (SELECT count(*) FROM transfers WHERE sender=? AND sent IS NULL)
+                   + (SELECT count(*) FROM offers WHERE sender=?)""",
+        sender,
+        sender,
+    )[0]
+    require(count < 5, "Finish or cancel an open invitation first.", 409)
+
+
+def require_free_inbox(serial):
+    require(
+        not one("SELECT 1 FROM transfers WHERE recipient=? AND sent IS NULL", serial),
+        "Finish or leave the current pairing first.",
+        409,
+    )
+
+
+@api.post("/visibility")
+def visibility():
+    me = actor()
+    enabled = g.body.get("enabled")
+    require(type(enabled) is bool, "Choose whether to be visible.")
+    if not enabled:
+        g.db.execute("DELETE FROM availability WHERE cert=?", (me["id"],))
+        return jsonify(until=None)
+    require_free_inbox(me["id"])
+    until = min(now() + 300, me["end"], g.session_expires)
+    g.db.execute(
+        """INSERT INTO availability(cert,session,expires) VALUES(?,?,?)
+           ON CONFLICT(cert) DO UPDATE SET session=excluded.session,expires=excluded.expires""",
+        (me["id"], g.session_hash, until),
+    )
+    return jsonify(until=until)
+
+
+@api.post("/request")
+def request_pairing():
+    """Only a request exists until the intended recipient explicitly accepts."""
+    limit("pair", 30)
+    sender = actor()
+    me = sender["id"]
+    target = field("recipient", "[0-9a-f]{32}")
+    check_capacity(me)
+    stamp = now()
+    visible = one(
+        "SELECT expires FROM availability WHERE cert=? AND expires>?", target, stamp
+    )
+    require(me != target and visible, "Recipient is no longer available.", 404)
+    cert_by_id(target)
+    require(
+        one("SELECT count(*) FROM offers WHERE recipient=?", target)[0] < 5,
+        "This recipient has too many pending requests.",
+        409,
+    )
+    require(
+        not one("SELECT 1 FROM offers WHERE sender=? AND recipient=?", me, target),
+        "You already have a pending request for this person.",
+        409,
+    )
+    expires = min(stamp + 120, visible["expires"], sender["end"], g.session_expires)
+    tid = secrets.token_hex(16)
+    g.db.execute(
+        """INSERT INTO offers(id,sender,session,recipient,created,expires)
+                  VALUES(?,?,?,?,?,?)""",
+        (tid, me, g.session_hash, target, stamp, expires),
+    )
+    return jsonify(id=tid, expires=expires)
+
+
+@api.post("/accept")
+def accept():
+    me = actor()["id"]
+    tid = field("id", "[0-9a-f]{32}")
+    offer = one(
+        "SELECT * FROM offers WHERE id=? AND recipient=? AND expires>?", tid, me, now()
+    )
+    require(offer, "Request unavailable or expired.", 404)
+    require_free_inbox(me)
+    sender = cert_by_id(offer["sender"])
+    stamp = now()
+    g.db.execute(
+        """INSERT INTO transfers(id,sender,recipient,created,expires)
+                    VALUES(?,?,?,?,?)""",
+        (tid, sender["id"], me, stamp, stamp + 600),
+    )
+    # One accepted request ends discovery, including all other pending offers.
+    g.db.execute("DELETE FROM availability WHERE cert=?", (me,))
+    return jsonify(id=tid, sender=sender)
+
+
 @api.post("/invite")
 def invite():
     limit("pair", 30)
     me = actor()["id"]
-    require(
-        one("SELECT count(*) FROM transfers WHERE sender=? AND sent IS NULL", me)[0]
-        < 5,
-        "Finish or cancel an open invitation first.",
-        409,
-    )
+    check_capacity(me)
     code = "".join(
         secrets.choice("23456789ABCDEFGHJKLMNPQRSTUVWXYZ") for _ in range(12)
     )
@@ -222,6 +320,7 @@ def join():
     limit("join", 20)
     me = actor()["id"]
     code = field("code", "[A-Z2-9]{12}")
+    require_free_inbox(me)
     row = one(
         """UPDATE transfers SET recipient=?, code_hash=NULL
               WHERE code_hash=? AND sender!=? AND recipient IS NULL AND expires>? RETURNING id,sender""",
@@ -231,6 +330,7 @@ def join():
         now(),
     )
     require(row, "This code is invalid, already used or expired.", 404)
+    g.db.execute("DELETE FROM availability WHERE cert=?", (me,))
     return jsonify(id=row["id"], sender=cert_by_id(row["sender"]))
 
 
@@ -241,8 +341,8 @@ COLUMNS = "id,sender,recipient,created,expires,sent,digest,received,receipt,iv,w
 def transfers():
     me = actor()["id"]
     rows = g.db.execute(
-        f"""SELECT {COLUMNS} FROM transfers WHERE sender=? OR recipient=?
-                       ORDER BY coalesce(sent,created) DESC""",
+        f"""SELECT {COLUMNS},length(ciphertext) AS byte_size FROM transfers WHERE sender=? OR recipient=?
+                       ORDER BY coalesce(sent,created) DESC, rowid DESC""",
         (me, me),
     )
     entries = []
@@ -253,7 +353,33 @@ def transfers():
             if serial and serial not in certs:
                 certs[serial] = dict(one("SELECT * FROM certs WHERE id=?", serial))
         entries.append(entry)
-    return jsonify(entries=entries, certificates=certs)
+    requests = g.db.execute(
+        """SELECT id,sender,recipient,created,expires FROM offers
+            WHERE (sender=? OR recipient=?) AND expires>? ORDER BY created DESC""",
+        (me, me, now()),
+    )
+    offers = [dict(row) for row in requests]
+    for offer in offers:
+        other = offer["sender"] if offer["recipient"] == me else offer["recipient"]
+        if other not in certs:
+            certs[other] = dict(one("SELECT * FROM certs WHERE id=?", other))
+    # Publish only opted-in account names and certificate IDs.
+    others = g.db.execute(
+        """SELECT c.id,c.name FROM availability a JOIN certs c ON a.cert=c.id
+           WHERE a.cert!=? AND a.expires>? AND c.state='active' AND c.end>?
+           ORDER BY c.name LIMIT 100""",
+        (me, now(), now()),
+    )
+    visible = one(
+        "SELECT expires FROM availability WHERE cert=? AND expires>?", me, now()
+    )
+    return jsonify(
+        entries=entries,
+        certificates=certs,
+        offers=offers,
+        available=[dict(row) for row in others],
+        visible_until=visible[0] if visible else None,
+    )
 
 
 def transfer(me):
@@ -273,6 +399,11 @@ def transfer(me):
 @api.post("/cancel")
 def cancel():
     me = actor()["id"]
+    tid = field("id", "[0-9a-f]{32}")
+    if g.db.execute(
+        "DELETE FROM offers WHERE id=? AND (sender=? OR recipient=?)", (tid, me, me)
+    ).rowcount:
+        return jsonify(ok=True)
     row = transfer(me)
     require(not row["sent"], "Already sent.", 409)
     g.db.execute("DELETE FROM transfers WHERE id=?", (row["id"],))

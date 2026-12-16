@@ -25,3 +25,20 @@ CREATE TABLE IF NOT EXISTS transfers (
 CREATE INDEX IF NOT EXISTS by_sender ON transfers(sender);
 CREATE INDEX IF NOT EXISTS by_recipient ON transfers(recipient);
 CREATE INDEX IF NOT EXISTS by_expiry ON transfers(expires);
+
+-- Discovery is explicit and tied to the session that enabled it. Expiring that
+-- session deletes visibility and any unanswered requests without touching files.
+CREATE TABLE IF NOT EXISTS availability (
+    cert TEXT PRIMARY KEY REFERENCES certs(id),
+    session TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE,
+    expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS offers (
+    id TEXT PRIMARY KEY,
+    sender TEXT NOT NULL REFERENCES certs(id),
+    session TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE,
+    recipient TEXT NOT NULL REFERENCES availability(cert) ON DELETE CASCADE,
+    created INTEGER NOT NULL, expires INTEGER NOT NULL,
+    UNIQUE(sender, recipient), CHECK (sender <> recipient)
+);
+CREATE INDEX IF NOT EXISTS incoming_offers ON offers(recipient);

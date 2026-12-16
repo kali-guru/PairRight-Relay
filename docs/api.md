@@ -9,10 +9,14 @@ The reference client is in relay/static/app.js. All application calls are same-o
 | /identity | name, nonce, action and proofs, public | Certificate and one-hour session for create, unlock or rotate. Revoke clears the session. |
 | /logout | none | Clears the session cookie and session record |
 | /status | id, nonce | Fresh signed confirmation for an active certificate |
+| /key-history | none | Your certificate IDs, validity dates and lifecycle states, newest first |
+| /visibility | enabled (boolean) | Opt in for up to five minutes or hide and clear pending requests. Returns until or null. |
+| /request | recipient (certificate ID) | Request a transfer with a visible recipient. Returns id and expires. |
+| /accept | id | Recipient accepts a pending request, closing visibility and other requests. Returns id and sender certificate. |
 | /invite | none | Transfer ID, one-time code and expiry |
 | /join | code | Claims one invitation and returns the ID and sender certificate |
-| /list | none | Current participant entries and their public certificates. Ciphertext is omitted. |
-| /cancel | id | Either participant cancels a pending invitation |
+| /list | none | Participant entries with encrypted byte_size, offers, certificates, available users and visible_until. Ciphertext is omitted. |
+| /cancel | id | Either participant cancels a pending invitation or request |
 | /send | id, recipient, iv, wrapped, ciphertext, signature | Sender finalizes the paired transfer once. Relay computes and returns the ciphertext digest. |
 | /open | id | Recipient fetches a package and sender certificate |
 | /receipt | id, receipt | Saves the first valid signed acknowledgement for this transfer |

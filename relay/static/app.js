@@ -1,3 +1,4 @@
+import { fileViewer, sendWithProgress, sizeLabel } from "./files.js";
 import {
   generate,
   unlock,
@@ -8,7 +9,7 @@ import {
   verifyReceipt,
   fingerprint,
   hash,
-  MAX,
+  fileHeader,
 } from "./crypto.js";
 
 const $ = (id) => document.getElementById(id);
@@ -19,7 +20,7 @@ let me,
   outgoing,
   incoming,
   snapshot,
-  selected;
+  selected = [];
 let urls = [],
   polling = false,
   working = false;
@@ -58,6 +59,7 @@ async function run(event, action) {
   event.preventDefault();
   if (working) return;
   working = true;
+  refreshVersion++;
   const b = event.submitter || event.currentTarget;
   const label = b.textContent;
   b.disabled = true;
@@ -106,12 +108,16 @@ $("detail").onclose = () => {
   for (const url of urls) URL.revokeObjectURL(url);
   urls = [];
 };
+function keepURL(bytes, mime) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  urls.push(url);
+  return url;
+}
 function download(name, bytes, mime = "application/octet-stream") {
   const a = node("a", "Download " + name);
   a.className = "download";
   a.download = name;
-  a.href = URL.createObjectURL(new Blob([bytes], { type: mime }));
-  urls.push(a.href);
+  a.href = keepURL(bytes, mime);
   return a;
 }
 const formatted = (value) =>
@@ -178,7 +184,7 @@ on("guide", () =>
     ),
     node(
       "p",
-      "2. The sender chooses a file or message and shares a one-time code privately. The recipient enters it in Receive.",
+      "2. Choose files or a message in Send. The other person can open Receive and make themselves visible, or enter your one-time pairing code.",
     ),
     node(
       "p",
@@ -186,7 +192,7 @@ on("guide", () =>
     ),
     node(
       "p",
-      "4. The recipient opens the transfer in Inbox. When verification succeeds, the browser signs a receipt. Packages expire after 24 hours.",
+      "4. The recipient opens the transfer in Receive. When verification succeeds, the browser signs a receipt. Packages expire after 24 hours.",
     ),
   ),
 );
@@ -279,6 +285,8 @@ function enter(keys, vault, cert) {
   show("visitor", false);
   show("member");
   show("workspace");
+  show("sections");
+  go("send", false);
   if (cert.end - Date.now() / 1000 < 7 * 86400)
     notify("Your certificate expires soon. Save your files and rotate your keys from your profile.");
 }
@@ -325,11 +333,10 @@ function maintenance(keys, vault) {
     const cert = await identify(api, action, previous, next);
     store(saved(next.name), nextVault);
     localStorage.removeItem(saved(next.name, true));
+    incoming = snapshot = null;
     enter(next, nextVault, cert);
-    outgoing = incoming = snapshot = selected = null;
-    show("pending", false);
+    resetComposer(true);
     show("waiting", false);
-    show("composer");
     show("join");
     $("detail").close();
     notify("Certificate renewed. Save your new key backup from your profile now.");
@@ -356,9 +363,56 @@ function renewExpired(keys, vault) {
     maintenance(keys, vault),
   );
 }
+function certificateTools() {
+  const panel = node("details");
+  const summary = node("summary", "Verify a public certificate");
+  const hint = node(
+    "p",
+    "Choose a PairRight public certificate (.json) from this relay. The browser checks its signature and asks the relay for current status.",
+  );
+  const input = node("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.setAttribute("aria-label", "PairRight public certificate");
+  const result = node("p");
+  result.setAttribute("role", "status");
+  let attempt = 0;
+  input.onchange = async () => {
+    const version = ++attempt;
+    result.textContent = "Checking certificate…";
+    const file = input.files[0];
+    if (!file || file.size > 16384 || !file.name.toLowerCase().endsWith(".json")) {
+      result.textContent = "Select a public PairRight JSON certificate. A PDF is a document.";
+      return;
+    }
+    try {
+      const cert = JSON.parse(await file.text());
+      await trust(me.root, cert, cert.id, api);
+      if (version === attempt)
+        result.textContent = "Valid certificate for @" + cert.name + " until " + time(cert.end) + ".";
+    } catch {
+      if (version === attempt)
+        result.textContent =
+          "Could not verify this certificate. Check the file, issuing relay and connection.";
+    }
+  };
+  panel.append(summary, hint, input, result);
+  return panel;
+}
+
 on("profile", async () => {
+  const { keys } = await api("key-history").catch(() => ({ keys: null }));
   const backup = download(me.name + ".pairright", JSON.stringify(me.vault));
   backup.textContent = "Save encrypted key backup";
+  const cert = download(me.name + "-public.json", JSON.stringify(me.cert, null, 2), "application/json");
+  cert.className = "publicLink";
+  cert.textContent = "Download public certificate (.json)";
+  const history = node("details");
+  history.append(node("summary", keys ? "Key history (" + keys.length + ")" : "Key history"));
+  if (!keys) history.append(node("p", "Key history is unavailable. You can still save a local backup."));
+  for (const k of keys || []) {
+    history.append(node("p", k.state + " · " + time(k.start) + " – " + time(k.end)), node("code", k.id));
+  }
   modal(
     "@" + me.name,
     node("p", "Certificate valid until " + time(me.cert.end)),
@@ -366,24 +420,79 @@ on("profile", async () => {
     node("code", formatted(await fingerprint(me.sign))),
     node(
       "p",
-      "Your keys are saved in this browser. Store a backup separately from your passphrase. Lost keys or forgotten passphrases cannot be recovered by the relay.",
+      "Your keys stay in this browser. Keep your encrypted backup private and store your passphrase separately.",
     ),
     backup,
+    cert,
+    certificateTools(),
+    history,
     maintenance(me, me.vault),
   );
 });
 
-function chooseFile(file) {
-  if (!file || !file.size || file.size > MAX) {
-    selected = null;
-    $("picked").textContent = "Choose a file or drop it here";
-    return notify("Choose a non-empty file up to 25 MiB.", true);
-  }
-  selected = file;
-  $("picked").textContent = file.name + " · " + Math.ceil(file.size / 1024).toLocaleString() + " KiB";
-  notify("");
+function selectKind(next) {
+  kind = next;
+  pressed("types", "kind", kind);
+  show("drop", kind !== "text");
+  show("writing", kind === "text");
+  $("file").accept = kind === "media" ? "image/*,video/*,audio/*" : "";
+  showSelection();
 }
-$("file").onchange = (e) => chooseFile(e.target.files[0]);
+function showSelection() {
+  const total = selected.reduce((n, f) => n + f.size, 0);
+  show("selection", !!selected.length && kind !== "text");
+  $("total").textContent = selected.length + " selected · " + sizeLabel(total);
+  $("picked").textContent = selected.length
+    ? "Add more files"
+    : kind === "media"
+      ? "Choose photos, video or audio"
+      : "Choose files or drop them here";
+  $("fileList").replaceChildren(
+    ...selected.map((file, i) => {
+      const row = node("div");
+      row.className = "fileRow";
+      const fileName = node("span", file.name);
+      fileName.title = file.name;
+      const preview = click(
+        "Preview",
+        async () => {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const viewer = await fileViewer({ name: file.name, bytes }, 0, keepURL);
+          modal("File preview", node("p", "This file is still on your device."), viewer);
+        },
+        "quiet preview",
+      );
+      preview.setAttribute("aria-label", "Preview " + file.name);
+      const remove = click(
+        "×",
+        () => {
+          selected.splice(i, 1);
+          showSelection();
+        },
+        "quiet",
+      );
+      remove.setAttribute("aria-label", "Remove " + file.name);
+      row.append(fileName, node("small", sizeLabel(file.size)), preview, remove);
+      return row;
+    }),
+  );
+}
+function addFiles(files) {
+  if (!files.length || working) return;
+  try {
+    const batch = [...selected, ...files];
+    fileHeader(batch);
+    selected = batch;
+    showSelection();
+    notify("");
+  } catch (e) {
+    fail(e);
+  }
+}
+$("file").onchange = (e) => {
+  addFiles(e.target.files);
+  e.target.value = "";
+};
 $("drop").ondragover = (e) => {
   e.preventDefault();
   $("drop").classList.add("over");
@@ -392,29 +501,67 @@ $("drop").ondragleave = () => $("drop").classList.remove("over");
 $("drop").ondrop = (e) => {
   e.preventDefault();
   $("drop").classList.remove("over");
-  chooseFile(e.dataTransfer.files[0]);
+  addFiles(e.dataTransfer.files);
 };
+on("clear", () => {
+  selected = [];
+  showSelection();
+});
+$("message").oninput = () =>
+  ($("length").textContent = $("message").value.length.toLocaleString() + " / 16,000");
+$("composer").onsubmit = (e) => e.preventDefault();
 for (const button of $("types").children)
   button.onclick = () => {
-    if (working) return;
-    kind = button.dataset.kind;
-    pressed("types", "kind", kind);
-    show("drop", kind === "file");
-    show("writing", kind === "text");
+    if (!working) selectKind(button.dataset.kind);
   };
-on("composer", async () => {
-  const item = kind === "file" ? selected : $("message").value;
-  if (!item || (typeof item === "string" && !item.trim()))
-    throw new Error("Choose a file or write a message first.");
-  outgoing = { ...(await api("invite")), item };
-  $("sending").textContent = kind === "text" ? "Private text message" : item.name;
-  $("code").textContent = formatted(outgoing.code);
+
+function resetComposer(clear = false) {
+  outgoing = null;
+  if (clear) {
+    selected = [];
+    $("composer").reset();
+    $("message").oninput();
+    selectKind("file");
+  }
+  show("composer");
+  show("choose");
+  show("summary", false);
+  show("pending", false);
+  show("sendDot", false);
+  $("sendingList").replaceChildren();
+  $("code").textContent = "";
+  $("matched").checked = false;
+}
+async function startTransfer(target) {
+  const item = kind === "text" ? $("message").value : [...selected];
+  if (!(typeof item === "string" ? item.trim() : item.length)) {
+    (kind === "text" ? $("message") : $("file")).focus();
+    throw new Error("Choose files or write a message before picking a recipient.");
+  }
+  const info = target ? await api("request", { recipient: target.id }) : await api("invite");
+  outgoing = { ...info, item, target };
+  $("sending").textContent =
+    kind === "text"
+      ? "Private message"
+      : item.length +
+        " " +
+        (item.length === 1 ? "file" : "files") +
+        " · " +
+        sizeLabel(fileHeader(item).total);
+  if (Array.isArray(item)) $("sendingList").replaceChildren(...item.map((f) => node("p", f.name)));
+  if (target) $("requestedName").textContent = "Request sent to @" + target.name;
+  else $("code").textContent = formatted(info.code);
   show("composer", false);
+  show("summary");
+  show("choose", false);
   show("pending");
-  show("codeView");
+  show("codeView", !target);
+  show("requestView", !!target);
   show("approveView", false);
+  countdown();
   await refresh();
-});
+}
+on("invite", () => startTransfer());
 on("copy", async () => {
   await navigator.clipboard.writeText(outgoing.code);
   notify("Pairing code copied.");
@@ -426,36 +573,122 @@ on("join", async () => {
   $("pair").value = "";
   await refresh();
 });
-on("cancel", async () => {
-  await api("cancel", { id: outgoing.id });
-  outgoing = null;
-  show("composer");
-  show("pending", false);
+on("visibility", async () => {
+  const { until } = await api("visibility", { enabled: !snapshot?.visible_until });
   await refresh();
+  notify(
+    until
+      ? "You are visible to signed-in users on this relay for up to five minutes."
+      : "You are hidden. Pending requests were closed.",
+  );
 });
-on("leave", async () => {
-  await api("cancel", { id: incoming.id });
-  incoming = null;
-  show("join");
-  show("waiting", false);
+async function cancelTransfer(id) {
+  await api("cancel", { id });
+  if (id === outgoing?.id) resetComposer();
+  if (id === incoming?.id) incoming = null;
   await refresh();
-});
-$("matched").onchange = () => ($("approve").disabled = !$("matched").checked);
+}
+on("cancel", () => cancelTransfer(outgoing.id));
+on("leave", () => cancelTransfer(incoming.id));
+$("matched").onchange = () => ($("approve").disabled = !$("matched").checked || working);
+
 on("approve", async () => {
   if (!$("matched").checked || !outgoing?.peer) throw new Error("Compare the pairing digits first.");
   const { item, entry, peer } = outgoing;
-  const packet = await seal(me, entry, peer, item, api);
-  const result = await api("send", packet);
-  if (packet.digest !== result.digest) throw new Error("Relay returned an unexpected digest.");
-  outgoing = null;
-  selected = null;
-  $("composer").reset();
-  $("picked").textContent = "Choose a file or drop it here";
-  show("pending", false);
-  show("composer");
-  notify("Encrypted and sent to @" + peer.name + ". Their signed receipt will appear in Activity.");
-  await refresh();
+  show("upload");
+  $("progress").removeAttribute("value");
+  $("progressText").textContent = "Encrypting on your device…";
+  $("matched").disabled = true;
+  $("cancel").disabled = true;
+  try {
+    const packet = await seal(me, entry, peer, item, api);
+    const result = await sendWithProgress(packet, me.cert.id, (percent) => {
+      $("progress").value = percent;
+      $("progressText").textContent =
+        percent === 100 ? "Confirming delivery…" : "Uploading encrypted package · " + percent + "%";
+    });
+    if (packet.digest !== result.digest) throw new Error("Relay returned an unexpected digest.");
+    resetComposer(true);
+    notify("Encrypted and sent to @" + peer.name + ". Check Sent history for their signed receipt.");
+    await refresh();
+  } finally {
+    $("matched").disabled = false;
+    $("cancel").disabled = false;
+    show("upload", false);
+  }
 });
+
+function remaining(stamp) {
+  const n = Math.max(0, stamp - Math.floor(Date.now() / 1000));
+  return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+}
+function countdown() {
+  if (outgoing) $("expires").textContent = "Expires in " + remaining(outgoing.expires);
+  if (incoming?.expires) $("receiveExpires").textContent = "Expires in " + remaining(incoming.expires);
+  if (snapshot?.visible_until)
+    $("visibilityState").textContent = "Visible · " + remaining(snapshot.visible_until);
+}
+setInterval(countdown, 1000);
+
+function renderDiscovery() {
+  const { available, offers, visible_until, certificates } = snapshot;
+  const people = $("people");
+  const incomingOffers = offers.filter((t) => t.recipient === me.cert.id);
+  $("receiverName").textContent = "@" + me.name;
+  $("visibility").textContent = visible_until ? "Stop visibility" : "Make me visible";
+  $("visibility").disabled = !!incoming;
+  $("audience").textContent = visible_until
+    ? "People signed in to this relay can see your username. Accept only requests you expect."
+    : incoming
+      ? "You are paired. New requests are off until the transfer finishes."
+      : "Let other users on this relay see your username and request a transfer for five minutes.";
+  $("receivePage").classList.toggle("visible", !!visible_until);
+  if (!visible_until) $("visibilityState").textContent = "Hidden";
+  countdown();
+  show("requests", !!incomingOffers.length);
+  $("offers").replaceChildren(
+    ...incomingOffers.map((t) => {
+      const row = node("div");
+      row.className = "row";
+      const peer = certificates[t.sender];
+      const meta = node("div");
+      meta.append(
+        node("strong", "@" + peer.name + " wants to send you something"),
+        node("small", "Request expires " + time(t.expires)),
+      );
+      row.append(
+        meta,
+        click("Decline", () => cancelTransfer(t.id), "secondary"),
+        click("Accept", async () => {
+          await trust(me.root, peer, t.sender, api);
+          incoming = await api("accept", { id: t.id });
+          await refresh();
+        }),
+      );
+      return row;
+    }),
+  );
+  people.replaceChildren(
+    ...available.map((peer) => {
+      const b = click("", () => startTransfer(peer), "person");
+      const avatar = node("span", peer.name[0].toUpperCase());
+      avatar.className = "avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      b.append(avatar, node("strong", "@" + peer.name), node("small", "Request"));
+      b.setAttribute("aria-label", "Request transfer to @" + peer.name);
+      return b;
+    }),
+  );
+  if (!available.length) {
+    const hint = node("div");
+    hint.className = "noPeers";
+    hint.append(
+      node("strong", "No one is visible yet"),
+      node("p", "Ask the recipient to open Receive and select Make me visible."),
+    );
+    people.append(hint);
+  }
+}
 
 async function compare(entry, peer) {
   const sender = entry.sender === me.cert.id;
@@ -471,43 +704,52 @@ async function compare(entry, peer) {
   const digits = String(parseInt(digest.slice(0, 12), 16) % 100000000).padStart(8, "0");
   return formatted(digits);
 }
-async function updatePairing({ entries, certificates }) {
+async function updatePairing({ entries, certificates, offers }, version) {
   if (outgoing) {
     const entry = entries.find((t) => t.id === outgoing.id);
-    if (!entry || entry.sent) {
-      outgoing = null;
-      show("composer");
-      show("pending", false);
-      notify("The pairing closed. Check Activity before creating a new code.");
-    } else if (entry.recipient && !outgoing.peer) {
+    const pending = offers.some((t) => t.id === outgoing.id);
+    if (!pending && (!entry || entry.sent)) {
+      resetComposer(!!entry?.sent);
+      notify(
+        entry?.sent
+          ? "This transfer has been sent."
+          : "Pairing expired, declined or canceled. Your selection is still here.",
+      );
+    } else if (entry?.recipient && !outgoing.peer) {
+      if (outgoing.target && outgoing.target.id !== entry.recipient)
+        throw new Error("Unexpected recipient. Cancel the transfer.");
       const peer = certificates[entry.recipient];
       const digits = await compare(entry, peer);
-      if (outgoing?.id !== entry.id) return;
-      Object.assign(outgoing, { peer, entry });
+      if (version !== refreshVersion || outgoing?.id !== entry.id) return;
+      Object.assign(outgoing, { peer, entry, expires: entry.expires });
       $("joinedName").textContent = "@" + peer.name + " joined";
       $("compare").textContent = digits;
       $("matched").checked = false;
       $("approve").disabled = true;
       $("approve").textContent = "Approve and send to @" + peer.name;
       show("codeView", false);
+      show("requestView", false);
       show("approveView");
+      show("sendDot", page !== "send");
+      if (page !== "send") notify("Your recipient is ready. Open Send to compare the pairing digits.");
     }
   }
-  const pending = entries.find((t) => t.recipient === me.cert.id && !t.sent);
-  if (!pending) {
+  const paired = entries.find((t) => t.recipient === me.cert.id && !t.sent);
+  if (!paired) {
     if (incoming) {
-      const arrived = entries.find((t) => t.id === incoming.id && t.sent);
-      notify(arrived ? "Encrypted transfer received. Open it in Activity." : "The pairing closed.");
+      const arrived = entries.some((t) => t.id === incoming.id && t.sent);
+      notify(arrived ? "Encrypted transfer received. Open it in Receive." : "The pairing closed.");
     }
     incoming = null;
     show("join");
     show("waiting", false);
-  } else if (!incoming?.ready || incoming.id !== pending.id) {
-    const peer = certificates[pending.sender];
-    const digits = await compare(pending, peer);
+  } else if (!incoming?.ready || incoming.id !== paired.id) {
+    const peer = certificates[paired.sender];
+    const digits = await compare(paired, peer);
+    if (version !== refreshVersion) return;
     $("waitingName").textContent = "Paired with @" + peer.name;
     $("waitingDigits").textContent = digits;
-    incoming = { id: pending.id, ready: true };
+    incoming = { id: paired.id, expires: paired.expires, ready: true };
     show("join", false);
     show("waiting");
   }
@@ -516,7 +758,9 @@ async function view(t) {
   const packet = await api("open", { id: t.id });
   const item = await openPackage(me, t, packet, api);
   const contents = [node("p", "Verified sender @" + packet.cert.name + " · " + time(t.sent))];
+  let title;
   if (item.text !== undefined) {
+    title = "Verified message";
     contents.push(
       node("pre", item.text),
       click("Copy message", async () => {
@@ -526,28 +770,15 @@ async function view(t) {
       }),
     );
   } else {
-    const ext = item.name.split(".").pop().toLowerCase();
-    const mime = new Map([
-      ["jpg", "image/jpeg"],
-      ["jpeg", "image/jpeg"],
-      ["png", "image/png"],
-      ["webp", "image/webp"],
-      ["gif", "image/gif"],
-      ["mp4", "video/mp4"],
-      ["webm", "video/webm"],
-    ]).get(ext);
-    if (mime) {
-      const media = node(mime.startsWith("video") ? "video" : "img");
-      media.controls = true;
-      media.alt = item.name;
-      media.src = URL.createObjectURL(new Blob([item.bytes], { type: mime }));
-      urls.push(media.src);
-      contents.push(media);
-    }
-    contents.push(node("strong", item.name), download(item.name, item.bytes));
+    const files = item.files || [item];
+    title = files.length === 1 ? "Verified file" : files.length + " verified files";
+    const views = await Promise.all(
+      files.map((file, index) => fileViewer(file, index, keepURL, download)),
+    );
+    contents.push(...views);
   }
   const status = node("p", "Signing receipt…");
-  modal(item.bytes ? "Verified file" : "Verified message", ...contents, status);
+  modal(title, ...contents, status);
   try {
     await api("receipt", { id: t.id, receipt: item.receipt });
     status.textContent = "Signed verification receipt sent.";
@@ -556,6 +787,7 @@ async function view(t) {
   }
   await refresh();
 }
+
 async function receiptDetails(t, peer) {
   await verifyReceipt(me, t, peer, api);
   const signedCert = ({ name, id, sign, wrap, proof, start, end }) => ({
@@ -597,74 +829,134 @@ async function receiptDetails(t, peer) {
   );
 }
 
-function render() {
-  const { entries, certificates } = snapshot;
-  const list = document.createDocumentFragment();
-  for (const t of entries) {
-    const sent = t.sender === me.cert.id;
-    if (filter !== "all" && (filter === "out") !== sent) continue;
-    const peer = certificates[sent ? t.recipient : t.sender];
-    const row = node("div"),
-      meta = node("div");
-    row.className = "row";
-    const title = peer ? (sent ? "To @" : "From @") + peer.name : "Pairing invitation";
-    meta.append(
-      node("strong", title),
-      node("small", (t.sent ? "Expires " : "Pair by ") + time(t.expires)),
-    );
-    row.append(meta);
-    if (!t.sent) {
-      if (outgoing?.id === t.id || incoming?.id === t.id)
-        row.append(node("small", peer ? "Awaiting approval" : "Waiting for recipient"));
-      else
-        row.append(
-          click(
-            "Cancel invitation",
-            async () => {
-              await api("cancel", { id: t.id });
-              await refresh();
-            },
-            "secondary",
-          ),
-        );
-    } else if (!sent) {
-      row.append(
-        click(t.received ? "Open again" : "Open & verify", () => view(t), t.received ? "secondary" : ""),
-      );
-    } else if (t.receipt) {
-      const b = click("Check signed receipt", () => receiptDetails(t, peer), "secondary");
-      row.append(b);
-    } else {
-      const badge = node("span", "Awaiting receipt");
-      badge.className = "badge";
-      row.append(badge);
-    }
-    list.append(row);
+let page = "send";
+function go(next, focus = true) {
+  page = next;
+  pressed("sections", "page", next);
+  for (const name of ["send", "receive", "history"]) show(name + "Page", name === page);
+  $("pageTitle").textContent = { send: "Send", receive: "Receive", history: "Transfer history" }[next];
+  if (next === "send") show("sendDot", false);
+  if (focus) {
+    notify("");
+    $("pageTitle").focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
   }
-  if (!list.childNodes.length) {
-    const empty = node("p", "No transfers here yet. Encrypted packages stay available for 24 hours.");
-    empty.className = "empty";
-    list.append(empty);
-  }
-  $("history").replaceChildren(list);
+  if (snapshot) renderLists();
 }
+for (const button of $("sections").children) button.onclick = () => go(button.dataset.page);
+function historyPage(direction) {
+  filter = direction;
+  $("search").value = "";
+  pressed("filters", "filter", direction);
+  go("history");
+}
+$("allSent").onclick = () => historyPage("out");
+$("allReceived").onclick = () => historyPage("in");
+$("search").oninput = () => {
+  if (snapshot) renderLists();
+};
 for (const b of $("filters").children)
   b.onclick = () => {
     filter = b.dataset.filter;
     pressed("filters", "filter", filter);
-    if (snapshot) render();
+    if (snapshot) renderLists();
   };
+
+function transferRow(t) {
+  const sent = t.sender === me.cert.id;
+  const peer = snapshot.certificates[sent ? t.recipient : t.sender];
+  const row = node("div"),
+    meta = node("div");
+  row.className = "row";
+  const icon = node("span", sent ? "↗" : "↙");
+  icon.className = "direction " + (sent ? "out" : "in");
+  icon.setAttribute("aria-hidden", "true");
+  const label = peer ? (sent ? "To @" : "From @") + peer.name : "Pairing invitation";
+  const when = (t.sent ? "Expires " : "Pair by ") + time(t.expires);
+  meta.append(
+    node("strong", label),
+    node("small", t.sent ? sizeLabel(t.byte_size) + " encrypted · " + when : when),
+  );
+  row.append(icon, meta);
+  if (!t.sent) {
+    const active = outgoing?.id === t.id || incoming?.id === t.id;
+    if (!sent && snapshot.offers.some((offer) => offer.id === t.id))
+      row.append(click("View request", () => go("receive"), "secondary"));
+    else if (active) row.append(click("View pairing", () => go(sent ? "send" : "receive"), "secondary"));
+    else row.append(click("Cancel invitation", () => cancelTransfer(t.id), "secondary"));
+  } else if (!sent) {
+    if (!t.received) meta.firstChild.append(node("span", "New"));
+    row.append(
+      click(t.received ? "Open again" : "Open & verify", () => view(t), t.received ? "secondary" : ""),
+    );
+  } else if (t.receipt) {
+    row.append(click("Check signed receipt", () => receiptDetails(t, peer), "secondary"));
+  } else {
+    const badge = node("span", "Awaiting receipt");
+    badge.className = "badge";
+    row.append(badge);
+  }
+  return row;
+}
+function list(id, rows, empty) {
+  const fragment = document.createDocumentFragment();
+  for (const row of rows) fragment.append(transferRow(row));
+  if (!rows.length) {
+    const p = node("p", empty);
+    p.className = "empty";
+    fragment.append(p);
+  }
+  $(id).replaceChildren(fragment);
+}
+function renderLists() {
+  const { entries, certificates, offers } = snapshot;
+  const received = entries.filter((t) => t.sent && t.recipient === me.cert.id);
+  const count =
+    received.filter((t) => !t.received).length + offers.filter((t) => t.recipient === me.cert.id).length;
+  $("count").textContent = String(count);
+  show("count", count > 0);
+  if (page === "send") {
+    list(
+      "recent",
+      entries.filter((t) => t.sent && t.sender === me.cert.id).slice(0, 3),
+      "No transfers sent in the last 24 hours.",
+    );
+  } else if (page === "receive") {
+    list("inbox", received, "No files or messages received in the last 24 hours.");
+  } else {
+    const query = $("search").value.trim().toLowerCase().replace(/^@/, "");
+    const rows = [...offers, ...entries]
+      .sort((a, b) => (b.sent || b.created) - (a.sent || a.created))
+      .filter((t) => {
+        const sent = t.sender === me.cert.id;
+        const name = certificates[sent ? t.recipient : t.sender]?.name || "";
+        return (filter === "all" || (filter === "out") === sent) && name.includes(query);
+      });
+    list("history", rows, query ? "No transfers match that username." : "No transfers in this view.");
+  }
+}
+
 let refreshVersion = 0;
 async function refresh() {
   const version = ++refreshVersion;
   const state = await api("list");
   if (version !== refreshVersion) return;
   const changed = JSON.stringify(state) !== JSON.stringify(snapshot);
+  if (!changed) return;
+  const prior = snapshot;
+  await updatePairing(state, version);
+  if (version !== refreshVersion) return;
   snapshot = state;
-  await updatePairing(state);
-  if (changed) render();
+  renderDiscovery();
+  renderLists();
+  if (
+    page !== "receive" &&
+    state.offers.some((t) => t.recipient === me.cert.id && !prior?.offers.some((old) => old.id === t.id))
+  ) {
+    notify("New transfer request. Open Receive to accept or decline.");
+  }
 }
-setInterval(async () => {
+async function poll() {
   if (!me || document.hidden || polling || working) return;
   polling = true;
   try {
@@ -674,7 +966,10 @@ setInterval(async () => {
   } finally {
     polling = false;
   }
-}, 3000);
+}
+setInterval(poll, 3000);
+document.addEventListener("visibilitychange", poll);
+
 if (!globalThis.isSecureContext || !crypto.subtle) {
   $("submitAuth").disabled = true;
   notify("Open this app over HTTPS or on localhost to enable browser encryption.", true);

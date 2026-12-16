@@ -23,9 +23,25 @@
       <symbol id="i-text" viewBox="0 0 24 24">
         <path d="M21 12a9 9 0 0 1-12 8.5L3 21l.8-5a9 9 0 1 1 17.2-4ZM8 10h8m-8 4h5" />
       </symbol>
-      <symbol id="i-check" viewBox="0 0 24 24">
-        <path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5l8-3Zm-4 9 3 3 5-5" />
+
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 2-5.7L3 9m0-5v5h5m4-2v5l3.5 2.5" />
       </symbol>
+
+      <symbol id="i-cloud" viewBox="0 0 24 24">
+        <path d="M7 18H6a5 5 0 1 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8h-2m-5 3V10m-4 4 4-4 4 4" />
+      </symbol>
+      <symbol id="i-media" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <circle cx="9" cy="9" r="2" />
+        <path d="m21 14-5-3-9 10" />
+      </symbol>
+      <symbol id="i-signal" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="2" />
+        <path d="M8 7a7 7 0 0 0 0 10M16 7a7 7 0 0 1 0 10M5 4a11 11 0 0 0 0 16M19 4a11 11 0 0 1 0 16" />
+      </symbol>
+
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6" /></symbol>
     </svg>
     <header>
       <div class="container bar">
@@ -33,8 +49,19 @@
           <img src="/static/mark.svg" alt="" width="40" height="40" />PairRight <span>Relay</span>
         </div>
         <div id="visitor"><button class="quiet" id="guide">How it works</button></div>
-        <nav id="member" hidden>
-          <button class="quiet" id="profile"></button>
+        <nav id="sections" aria-label="Workspace" hidden>
+          <button data-page="send" aria-pressed="true">
+            <svg><use href="#i-send" /></svg>Send<span id="sendDot" hidden></span>
+          </button>
+          <button data-page="receive" aria-pressed="false">
+            <svg><use href="#i-in" /></svg>Receive<span id="count" aria-live="polite" hidden></span>
+          </button>
+          <button data-page="history" aria-pressed="false">
+            <svg><use href="#i-clock" /></svg>History
+          </button>
+        </nav>
+        <nav id="member" aria-label="Account" hidden>
+          <button class="quiet" id="profile" title="Identity, certificates and key backup"></button>
           <button id="lock" class="secondary">
             <svg><use href="#i-lock" /></svg>Lock
           </button>
@@ -110,100 +137,190 @@
         </section>
       </section>
       <section id="workspace" hidden>
-        <div class="heading">
-          <h1>Transfers</h1>
+        <div class="heading pageHeading">
+          <h1 id="pageTitle" tabindex="-1">Send</h1>
           <div class="eyebrow">
             <svg><use href="#i-lock" /></svg> End-to-end encrypted
           </div>
         </div>
-        <div class="columns">
-          <section class="card compose">
-            <h2>
-              <svg><use href="#i-send" /></svg> Send
-            </h2>
-            <form id="composer">
-              <div class="segments" id="types">
-                <button type="button" data-kind="file" aria-pressed="true">
-                  <svg><use href="#i-file" /></svg>File
-                </button>
-                <button type="button" data-kind="text" aria-pressed="false">
-                  <svg><use href="#i-text" /></svg>Message
-                </button>
-              </div>
-              <label class="drop" id="drop">
-                <input type="file" id="file" aria-label="Choose a file" />
-                <b id="picked">Choose a file or drop it here</b>
-                <span>Photos, videos or documents up to 25&nbsp;MiB</span>
-              </label>
-              <label hidden id="writing">
-                <textarea
-                  id="message"
-                  aria-label="Message"
-                  maxlength="16000"
-                  placeholder="Write a private message…"
-                ></textarea>
-              </label>
-              <button>Create pairing code</button>
-            </form>
-            <div id="pending" hidden>
-              <strong id="sending"></strong>
-              <div id="codeView">
-                <p>
-                  Share this code privately with your recipient. It expires in 10 minutes and works once.
-                </p>
-                <div class="codeBox">
-                  <code id="code"></code><button class="secondary" id="copy">Copy</button>
+        <section id="sendPage" aria-label="Send workspace">
+          <div class="columns">
+            <section class="card compose">
+              <h2><span class="step">1</span> Choose what to send</h2>
+              <form id="composer">
+                <div class="segments" id="types">
+                  <button type="button" data-kind="file" aria-pressed="true">
+                    <svg><use href="#i-file" /></svg> Files
+                  </button>
+                  <button type="button" data-kind="media" aria-pressed="false">
+                    <svg><use href="#i-media" /></svg> Media
+                  </button>
+                  <button type="button" data-kind="text" aria-pressed="false">
+                    <svg><use href="#i-text" /></svg> Message
+                  </button>
                 </div>
-                <p class="wait">Waiting for someone to join…</p>
-              </div>
-              <div id="approveView" hidden>
-                <h3 id="joinedName"></h3>
-                <p>Compare these digits with your recipient over a trusted call or in person.</p>
-                <code class="digits" id="compare"></code>
-                <label class="tick"
-                  ><input type="checkbox" id="matched" /> The username and digits match</label
+                <label class="drop" id="drop">
+                  <input type="file" id="file" aria-label="Choose files" multiple />
+                  <span class="uploadIcon"
+                    ><svg><use href="#i-cloud" /></svg
+                  ></span>
+                  <b id="picked">Choose files or drop them here</b>
+                  <span>Up to 10 files · 25 MiB total</span>
+                </label>
+                <div id="selection" hidden>
+                  <div class="heading">
+                    <strong id="total"></strong
+                    ><button class="quiet" type="button" id="clear">Clear all</button>
+                  </div>
+                  <div id="fileList"></div>
+                </div>
+                <label hidden id="writing">
+                  <textarea
+                    id="message"
+                    aria-label="Message"
+                    maxlength="16000"
+                    placeholder="Write a private message…"
+                  ></textarea
+                  ><small id="length">0 / 16,000</small></label
                 >
-                <button disabled id="approve">Approve and send</button>
+              </form>
+              <div id="summary" hidden>
+                <p>Ready to send</p>
+                <strong id="sending"></strong>
+                <div id="sendingList"></div>
+                <p class="hint">Your selection stays on this device until you approve the recipient.</p>
               </div>
-              <button class="quiet" id="cancel">Cancel transfer</button>
-            </div>
-          </section>
-          <section class="card receive">
-            <h2>
-              <svg><use href="#i-in" /></svg> Receive
-            </h2>
-            <form id="join">
-              <label
-                >Enter the sender’s code<input
-                  id="pair"
-                  placeholder="XXXX XXXX XXXX"
-                  required
-                  autocomplete="off"
-                  autocapitalize="characters"
-                  spellcheck="false"
-                  maxlength="20"
-              /></label>
-              <button>Join transfer</button>
-            </form>
-            <div hidden id="waiting">
-              <h3 id="waitingName"></h3>
-              <p>Tell the sender these digits. Wait for their approval.</p>
-              <code class="digits" id="waitingDigits"></code
-              ><button id="leave" class="quiet">Leave transfer</button>
-            </div>
-            <img src="/static/route.svg" alt="" />
-          </section>
-        </div>
-        <section class="history">
+            </section>
+            <section class="card recipient">
+              <h2><span class="step">2</span> Choose a recipient</h2>
+              <div id="choose">
+                <h3>
+                  <svg><use href="#i-signal" /></svg> Available on this relay
+                </h3>
+                <div id="people"></div>
+                <div class="divider">or pair privately</div>
+                <button id="invite" class="broad">
+                  Create pairing code <svg><use href="#i-arrow" /></svg>
+                </button>
+                <p class="hint">Share the code with someone who is signed in to this relay.</p>
+              </div>
+              <div id="pending" hidden>
+                <div id="codeView">
+                  <p>Ask the other person to enter this code on the Receive screen.</p>
+                  <div class="codeBox">
+                    <code id="code"></code><button class="secondary" id="copy">Copy</button>
+                  </div>
+                  <p class="wait">Waiting for someone to join…</p>
+                </div>
+                <div id="requestView" hidden>
+                  <h3 id="requestedName"></h3>
+                  <p>Waiting for the recipient to accept on their Receive screen.</p>
+                </div>
+                <div id="approveView" hidden>
+                  <h3 id="joinedName"></h3>
+                  <p>Compare these digits with your recipient over a trusted call or in person.</p>
+                  <code class="digits" id="compare"></code>
+                  <label class="tick"
+                    ><input type="checkbox" id="matched" /> The username and digits match</label
+                  >
+                  <button disabled id="approve">Approve and send</button>
+                </div>
+                <div id="upload" hidden role="status">
+                  <span id="progressText"></span><progress id="progress" max="100"></progress>
+                </div>
+                <div class="heading">
+                  <small id="expires"></small><button class="quiet" id="cancel">Cancel transfer</button>
+                </div>
+              </div>
+            </section>
+          </div>
           <div class="heading">
-            <h2>Activity</h2>
+            <h2>Recently sent</h2>
+            <button class="quiet" id="allSent">
+              View sent history <svg><use href="#i-arrow" /></svg>
+            </button>
+          </div>
+          <div id="recent" class="card listing"></div>
+        </section>
+        <section id="receivePage" aria-label="Receive workspace" hidden>
+          <section id="requests" class="card" aria-live="polite" hidden>
+            <h2>Incoming requests</h2>
+            <div id="offers"></div>
+          </section>
+          <div class="columns">
+            <section class="card discover">
+              <div class="radar" aria-hidden="true">
+                <span
+                  ><svg><use href="#i-signal" /></svg
+                ></span>
+              </div>
+              <div class="visibility">
+                <span class="tag" id="visibilityState">Hidden</span>
+                <h2 id="receiverName"></h2>
+                <p id="audience">
+                  Let other users on this relay see your username and request a transfer for five
+                  minutes.
+                </p>
+                <button id="visibility">Make me visible</button>
+              </div>
+            </section>
+            <section class="card receive">
+              <form id="join">
+                <h2>Have a pairing code?</h2>
+                <label
+                  >Enter the sender’s code<input
+                    id="pair"
+                    placeholder="XXXX XXXX XXXX"
+                    required
+                    autocomplete="off"
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    maxlength="20"
+                /></label>
+                <button>Join transfer</button>
+                <small>You can join by code while hidden.</small>
+              </form>
+              <div hidden id="waiting">
+                <h2 id="waitingName"></h2>
+                <p>Tell the sender these digits over a trusted call. Wait for their approval.</p>
+                <code class="digits" id="waitingDigits"></code>
+                <div class="heading">
+                  <small id="receiveExpires"></small
+                  ><button id="leave" class="quiet">Leave transfer</button>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div class="heading">
+            <h2>Received files &amp; messages</h2>
+            <button class="quiet" id="allReceived">
+              View received history <svg><use href="#i-arrow" /></svg>
+            </button>
+          </div>
+          <p class="hint">
+            Only you can open a received package. Opening it sends a signed verification receipt.
+          </p>
+          <div id="inbox" class="card listing"></div>
+        </section>
+        <section id="historyPage" aria-label="Transfer history" hidden>
+          <div class="heading tools">
             <div class="segments" id="filters">
               <button data-filter="all" aria-pressed="true">All</button>
-              <button data-filter="in" aria-pressed="false">Inbox</button>
+              <button data-filter="in" aria-pressed="false">Received</button>
               <button data-filter="out" aria-pressed="false">Sent</button>
             </div>
+            <input
+              type="search"
+              id="search"
+              aria-label="Search by username"
+              placeholder="Search by username"
+              maxlength="25"
+            />
           </div>
-          <div id="history" class="card"></div>
+          <p class="hint">
+            Transfers expire after 24 hours. Save the files or receipts you need before then.
+          </p>
+          <div id="history" class="card listing"></div>
         </section>
       </section>
       <footer>

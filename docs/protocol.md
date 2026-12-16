@@ -18,6 +18,12 @@ The vault uses PBKDF2-HMAC-SHA-256 with 600,000 iterations and a random 16-byte 
 
 Sign-in proves possession of the signing key using a random 256-bit challenge, consumed once within two minutes. Registration proves control of the new signing key and signs the selected encryption public key. It does not separately prove access to the RSA private key. Rotation requires proofs under the old and new signing keys and fresh public keys. Certificates last 90 days. The previous key may only authorize renewal or revocation during the next 30 days. Already revoked keys cannot do either. The intended policy is short-lived delivery. Rotation and revocation remove pending and sent transfers for that identity, invalidate sessions and preserve certificate history in the database. An old backup cannot unlock the rotated identity.
 
+## Visibility and consent
+
+Accounts start hidden. Signed-in users can opt in to a list of up to 100 visible accounts on this relay. The list exposes their usernames and certificate IDs to other signed-in users for up to five minutes. There is no automatic LAN discovery. Visibility ends on sign-out of the enabling session, expiry, manual hiding, accepting a request or joining by code. Closing a tab alone can leave the listing active until expiry.
+
+A sender can request a visible recipient using a random transfer ID. The relay stores only request metadata at this stage. The recipient sees the requesting account and can decline. An unanswered request expires after at most two minutes, when visibility ends or when the sending session ends. Each recipient can have at most five unanswered requests and one accepted incoming pairing at a time. Acceptance creates a ten-minute pairing, closes all other requests to the recipient and continues at step 2 below. Acceptance alone cannot deliver a file.
+
 ## Pairing and delivery
 
 1. The relay generates a 128-bit transfer ID and 12 random characters from a 32-character alphabet. Only a hash of the invitation code is stored. A transactional claim associates one different authenticated account with the invitation. No content is uploaded at this stage.
@@ -41,7 +47,9 @@ Each frame is the UTF-8 encoding of a JSON array beginning with the string pairr
 | package | transfer ID, sender ID, recipient ID, iv, wrapped, digest | Sender signature |
 | verified | transfer ID, sender ID, recipient ID, digest | Recipient signature |
 
-Plaintext consists of a 4-byte unsigned big-endian metadata length, UTF-8 JSON metadata with type text or file and optional file name, and the raw bytes. Text is UTF-8. The UI accepts one file up to 25 MiB or a message up to 16,000 UTF-16 code units. The receiver limits metadata to 2,048 bytes and text to 64,000 bytes.
+Plaintext starts with a 4-byte unsigned big-endian metadata length, then up to 2,048 bytes of UTF-8 JSON metadata, then the content bytes. A message uses `{"type":"text"}` with UTF-8 content. A single file retains the original `{"type":"file","name":"photo.jpg"}` format. For two to ten files, the metadata uses `{"type":"files","files":[{"name":"a.txt","size":3},{"name":"b.txt","size":7}]}`. File bytes follow in selection order. The receiver checks that all sizes are positive safe integers and exactly account for the payload. Filenames and sizes in the header are encrypted together with the bytes. One signature and one receipt cover the entire package.
+
+The UI limits files to 25 MiB combined and messages to 16,000 UTF-16 code units. The receiver limits messages to 64,000 bytes. Each original-file fingerprint is computed locally after decryption. The signed receipt refers to the ciphertext digest. A recipient viewing a file should still evaluate whether they trust its source.
 
 ## Limits of the evidence
 

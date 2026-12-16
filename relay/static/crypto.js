@@ -164,23 +164,86 @@ function header(t) {
 const evidence = (t) => data("package", ...header(t), t.iv, t.wrapped, t.digest);
 const receipt = (t) => data("verified", ...header(t), t.digest);
 
+export const MAX_FILES = 10;
+
+// Keep the original single-file wire format. Multi-file metadata and lengths
+// stay inside the authenticated ciphertext along with the concatenated bytes.
+export function fileHeader(files) {
+  check(files.length > 0 && files.length <= MAX_FILES, "Choose 1 to 10 files.");
+  const total = files.reduce((n, f) => n + f.size, 0);
+  check(
+    files.every((f) => f.size > 0 && f.name) && total <= MAX,
+    "Choose non-empty files up to 25 MiB combined.",
+  );
+  const meta =
+    files.length === 1
+      ? { type: "file", name: files[0].name }
+      : { type: "files", files: files.map(({ name, size }) => ({ name, size })) };
+  const encoded = utf8.encode(JSON.stringify(meta));
+  check(encoded.length <= 2048, "Shorten the file names or send fewer files.");
+  return { encoded, total };
+}
+
+async function pack(item) {
+  const isText = typeof item === "string";
+  const files = isText ? [] : Array.isArray(item) ? item : [item];
+  const message = isText ? utf8.encode(item) : null;
+  const { encoded, total } = isText
+    ? { encoded: utf8.encode(JSON.stringify({ type: "text" })), total: message.length }
+    : fileHeader(files);
+  if (isText) check(total > 0 && total <= 64000, "Choose a non-empty message within the size limit.");
+  const plain = new Uint8Array(4 + encoded.length + total);
+  new DataView(plain.buffer).setUint32(0, encoded.length);
+  plain.set(encoded, 4);
+  let offset = 4 + encoded.length;
+  if (isText) plain.set(message, offset);
+  for (const file of files) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    check(bytes.length === file.size, "File changed. Select it again.");
+    plain.set(bytes, offset);
+    offset += bytes.length;
+  }
+  return plain;
+}
+
+function filePart(name, bytes) {
+  check(
+    typeof name === "string" && name.length > 0 && bytes.length > 0 && bytes.length <= MAX,
+    "Invalid file metadata.",
+  );
+  return { name: name.replace(/[/\\\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, "_"), bytes };
+}
+
+export function unpackContent(meta, bytes) {
+  if (meta?.type === "text") {
+    check(bytes.length <= 64000, "Message too long.");
+    return { text: text.decode(bytes) };
+  }
+  if (meta?.type === "file") return filePart(meta.name, bytes);
+  check(
+    meta?.type === "files" &&
+      Array.isArray(meta.files) &&
+      meta.files.length >= 2 &&
+      meta.files.length <= MAX_FILES &&
+      bytes.length <= MAX,
+    "Invalid file list.",
+  );
+  let offset = 0;
+  const files = meta.files.map((entry) => {
+    const size = entry?.size;
+    check(Number.isSafeInteger(size) && size > 0 && size <= bytes.length - offset, "Invalid file size.");
+    const file = filePart(entry.name, bytes.subarray(offset, offset + size));
+    offset += size;
+    return file;
+  });
+  check(offset === bytes.length, "Unexpected trailing file data.");
+  return { files };
+}
+
 export async function seal(me, t, recipient, item, api) {
   check(me.cert.id === t.sender && t.sender !== t.recipient, "Unexpected sender.");
   await trust(me.root, recipient, t.recipient, api);
-  const isText = typeof item === "string";
-  const bytes = isText ? utf8.encode(item) : new Uint8Array(await item.arrayBuffer());
-  check(
-    bytes.length && bytes.length <= (isText ? 64000 : MAX),
-    "Choose non-empty content within the size limit.",
-  );
-  const meta = utf8.encode(
-    JSON.stringify(isText ? { type: "text" } : { type: "file", name: item.name }),
-  );
-  check(meta.length <= 2048, "Shorten the file name.");
-  const plain = new Uint8Array(4 + meta.length + bytes.length);
-  new DataView(plain.buffer).setUint32(0, meta.length);
-  plain.set(meta, 4);
-  plain.set(bytes, 4 + meta.length);
+  const plain = await pack(item);
   const wrapping = await subtle.importKey("spki", raw(recipient.wrap), oaep, false, ["wrapKey"]);
   check(wrapping.algorithm.modulusLength === 3072, "Invalid encryption certificate.");
   const key = await subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
@@ -233,17 +296,7 @@ export async function openPackage(me, expected, t, api) {
   check(length <= 2048 && length + 4 < plain.byteLength, "Malformed content.");
   const meta = unpack(new Uint8Array(plain, 4, length));
   const bytes = new Uint8Array(plain, 4 + length);
-  let result;
-  if (meta.type === "text") {
-    check(bytes.length <= 64000, "Message too long.");
-    result = { text: text.decode(bytes) };
-  } else {
-    check(
-      meta.type === "file" && typeof meta.name === "string" && meta.name && bytes.length <= MAX,
-      "Invalid file metadata.",
-    );
-    result = { name: meta.name.replace(/[/\\\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, "_"), bytes };
-  }
+  const result = unpackContent(meta, bytes);
   return { ...result, receipt: await sign(me.signing, receipt(t)) };
 }
 

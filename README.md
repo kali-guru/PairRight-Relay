@@ -1,6 +1,6 @@
 # PairRight Relay
 
-A self-hosted web app for sending files and text across networks with end-to-end encryption. Both people can send and receive. A one-time code starts a pairing. The sender checks the account name and matching digits before the browser uploads anything from the selected file or message.
+A self-hosted web app for sending files and text across networks with end-to-end encryption. Every account has **Send**, **Receive** and **History**. Connect with a private code or make your account visible for five minutes to accept requests on the same relay. The sender checks the account name and matching digits before the browser uploads anything from the selected file or message.
 
 ![An encrypted transfer between a laptop and a phone](relay/static/route.svg)
 
@@ -10,34 +10,37 @@ The browser generates the keys, signs transfers, encrypts content and verifies r
 
 ## Start on your computer
 
-With Docker Engine and the Docker Compose plugin installed, run these commands from the project folder. On Linux use the appropriate permissions for Docker on your system.
+From the project folder, run the local launcher. It uses Docker Compose when available and can also run on Docker Engine alone. On Linux, if Docker requires administrator access, use `sudo sh start.sh`.
 
 ~~~sh
-docker compose up -d --build --wait
-docker compose ps
+sh start.sh
 ~~~
 
-Open **[http://127.0.0.1:8080](http://127.0.0.1:8080)**. Use the same address on each visit because browser storage belongs to the exact origin. The default setup needs no environment file. It only listens on the local computer.
+Open **[http://127.0.0.1:8080](http://127.0.0.1:8080)**. Keep using this exact address because the browser stores keys separately for each origin. This demo needs no environment file and only listens on your computer. To use two devices across networks, follow the [HTTPS guide](docs/hosting.md).
 
-- Stop with `docker compose stop` and resume with `docker compose start`.
-- Rebuild after a code update with `docker compose up -d --build --wait`.
-- The named volume keeps certificates and relay state across restarts. Removing it destroys the local authority.
-- For a second device on a different network, use the [HTTPS guide](docs/hosting.md). Both devices must reach the same relay URL.
+- To update an existing clone, run `git pull --ff-only origin main` and then `sh start.sh` again. The launcher rebuilds from local source. Refresh any open tabs and unlock again.
+- Compose users can stop with `docker compose stop` and resume with `docker compose start`. For the Docker-only container, use `docker stop pairright-local` and `docker start pairright-local`.
+- Both local modes use the named volume `pairright_identities`. Keep it to preserve the relay's authority and accounts. Avoid running two instances on the same volume.
 
 ## Your first transfer
 
-1. Open two different browser profiles on the same relay. A regular window and a private window work for a short demo. Two normal tabs share keys and cookies.
-2. Create two different accounts. Each person chooses a username and a long, unique passphrase. Click your **@username** and **Save encrypted key backup**. Private windows lose local data when closed.
-3. In the first profile choose **File** or **Message**. Pick a photo, short video or document up to 25 MiB, or type a message. Select **Create pairing code**.
-4. Share the 12-character code privately. In the second profile enter the code in **Receive** and choose **Join transfer** within ten minutes.
-5. Compare the eight digits on both screens in person or on a trusted call. Check the username too. If either is wrong, cancel and make a new invitation. When both match, tick the box and choose **Approve and send**.
-6. The recipient opens **Inbox → Open & verify**. The app checks the signature, decrypts locally and sends a signed receipt. Read the message or download the file. Supported pictures and videos also show a preview.
-7. The sender opens **Sent → Check signed receipt** and can save a JSON copy. To reply, switch roles and create a new pairing code.
+Open two separate browser profiles on the same relay. A regular window and a private window work for a demo. Two normal tabs share keys and cookies. Create a different account in each profile. Select your username and save your encrypted backup before closing a private window.
 
-Keep the sender page open during pairing. Once sent, the recipient can reopen the package until it expires. The sender should keep the original. There is no plaintext sent-file archive.
+1. **Recipient** → **Receive** → **Make me visible**. Other signed-in users on this relay can see your username for up to five minutes. You can stop visibility at any time.
+2. **Sender** → **Send** → **Files**, **Media** or **Message**. Choose up to 10 non-empty files totaling 25 MiB, or type one message. Use **Preview** to check a file locally or **×** to remove it. Select the recipient's username under **Available on this relay**.
+3. **Recipient** → **Accept** or **Decline**. Accepting ends visibility and closes other outstanding requests. Requests expire within two minutes.
+4. Compare the usernames and eight digits on both screens in person or on a trusted call. If they match, the sender ticks the box and selects **Approve and send**. Cancel if anything looks wrong.
+5. **Recipient** → **Receive** → **Open & verify**. The browser verifies and decrypts the package and sends a signed receipt. Read the message, preview supported images, audio, video and text, or open a PDF in a new tab. Expand each file to see its SHA-256 fingerprint and download it. Only open files you expect.
+6. **Sender** → **History** → **Sent** → **Check signed receipt**. Save the JSON receipt if needed. To reply, switch roles.
+
+**Prefer to stay hidden?** The sender selects **Create pairing code** and shares the code privately. The recipient enters all 12 characters under **Receive** and selects **Join transfer** within ten minutes. Continue from step 4. Neither method requires a local network scan.
+
+Keep the sender page open during pairing. Search **History** by username and filter by **Sent** or **Received**. Packages expire after 24 hours and may disappear sooner on key rotation or revocation. Save your downloads and receipts before then. Senders should keep the original files.
 
 ## Key management
 
+- Select your **@username** to see your signing fingerprint, expiry date and **Key history**. Download your public certificate as JSON to share it. Keep your encrypted key backup private.
+- **Verify a public certificate** checks a PairRight JSON certificate against this relay and its current status. The result identifies a relay account. To share a course certificate or other PDF, choose **Send → Files**. PairRight cannot establish whether a school issued a PDF.
 - **Lock** signs out the current session. Use **Unlock** on the same browser to sign back in.
 - **Restore a key backup** imports a .pairright file on another browser using the original relay and passphrase. The backup includes both private keys in encrypted form. Keep it private and store your passphrase separately. The relay cannot reset a lost passphrase.
 - **Rotate keys** replaces both keys. Save any files and receipts first. The old certificate, backups and sessions stop working, and current transfers involving that identity are cleared. Download a new backup.

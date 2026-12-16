@@ -9,6 +9,8 @@ import {
   openPackage,
   verifyReceipt,
   MAX,
+  fileHeader,
+  unpackContent,
 } from "../relay/static/crypto.js";
 
 const curve = { name: "ECDSA", namedCurve: "P-256" };
@@ -100,3 +102,43 @@ for (const [name, size] of [
     assert.deepEqual(Buffer.from(output.bytes), bytes);
   });
 }
+
+test("a bundle binds order, names and file boundaries in one signed exchange", async () => {
+  const files = [
+    new File(["hello"], "letter.txt"),
+    new File([new Uint8Array([0, 127, 255])], "sample.bin"),
+  ];
+  const p = { ...t, ...(await seal(alice, t, bob.cert, files, api)), cert: alice.cert };
+  assert(!JSON.stringify(p).includes("letter.txt"));
+  const opened = await openPackage(bob, p, p, api);
+  assert.deepEqual(
+    opened.files.map((f) => f.name),
+    files.map((f) => f.name),
+  );
+  assert.equal(Buffer.from(opened.files[0].bytes).toString(), "hello");
+  assert.deepEqual([...opened.files[1].bytes], [0, 127, 255]);
+  await verifyReceipt(alice, { ...p, receipt: opened.receipt }, bob.cert, api);
+});
+test("size, number and empty-file limits are checked before reading files", () => {
+  const file = { name: "a", size: 1 };
+  assert.throws(() => fileHeader(Array(11).fill(file)));
+  assert.throws(() => fileHeader([{ ...file, size: MAX }, file]));
+  assert.throws(() => fileHeader([{ ...file, size: 0 }]));
+  assert.throws(() => fileHeader([{ ...file, name: "a".repeat(2050) }]));
+});
+test("bundle parser rejects missing bytes, trailing bytes and unsafe sizes", () => {
+  for (const size of [0, -1, 1.5, "1", 1, 3, Number.MAX_SAFE_INTEGER]) {
+    assert.throws(() =>
+      unpackContent(
+        {
+          type: "files",
+          files: [
+            { name: "a", size: 1 },
+            { name: "b", size },
+          ],
+        },
+        new Uint8Array(3),
+      ),
+    );
+  }
+});

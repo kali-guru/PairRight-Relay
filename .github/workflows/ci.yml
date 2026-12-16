@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose up -d --build --wait
+      - run: sh start.sh
       - name: Check health and persistence across restarts
         run: |
           curl --fail http://127.0.0.1:8080/health
@@ -33,6 +33,15 @@ jobs:
           test -n "$root"
           docker compose up --force-recreate -d --wait
           test "$root" = "$(docker compose exec -T relay python -m flask --app relay fingerprint)"
+      - name: Check Docker Engine fallback with the same authority
+        run: |
+          root=$(docker compose exec -T relay python -m flask --app relay fingerprint)
+          docker compose down
+          PAIRRIGHT_NO_COMPOSE=1 sh start.sh
+          curl --fail http://127.0.0.1:8080/health
+          docker stop pairright-local
+          sh start.sh
+          test "$root" = "$(docker exec pairright-local python -m flask --app relay fingerprint)"
       - name: Check HTTPS service configuration
         run: |
           echo share.example.org | python configure.py

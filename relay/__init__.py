@@ -84,7 +84,14 @@ def create_app(data_dir=None):
         # Authorize and change state in one transaction, including single-use codes.
         g.db.execute("BEGIN IMMEDIATE")
         stamp = pki.now()
-        for table in ("sessions", "challenges", "rates", "transfers"):
+        for table in (
+            "sessions",
+            "challenges",
+            "rates",
+            "transfers",
+            "availability",
+            "offers",
+        ):
             g.db.execute(f"DELETE FROM {table} WHERE expires<=?", (stamp,))
 
     @app.after_request
