@@ -1,5 +1,12 @@
-name: PairRight checks
-on: [push, pull_request]
+name: PairRight checks and releases
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: pairright-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -7,7 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -24,7 +33,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check launcher and release scripts
+        run: |
+          sh -n start.sh
+          bash -n scripts/package.sh
+          bash -n scripts/release-plan.sh
       - run: sh start.sh
       - name: Check health and persistence across restarts
         run: |
@@ -46,6 +62,126 @@ jobs:
         run: |
           echo share.example.org | python configure.py
           docker compose -f compose.https.yaml config -q
+          export PAIRRIGHT_IMAGE=ghcr.io/kali-guru/pairright-relay:ci
+          docker compose -f compose.yaml -f compose.registry.yaml config -q
+          docker compose -f compose.https.yaml -f compose.registry.yaml config -q
           docker compose -f compose.https.yaml run --no-deps --rm caddy caddy validate --config /etc/caddy/Caddyfile
       - if: always()
         run: docker compose logs && docker compose down
+
+  publish:
+    name: Publish the GHCR package
+    needs: [tests, docker]
+    if: github.repository == 'kali-guru/PairRight-Relay' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.plan.outputs.release }}
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      IMAGE: ghcr.io/kali-guru/pairright-relay
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check main and existing release tags
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-plan.sh
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        if: steps.plan.outputs.publish == 'true'
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        if: steps.plan.outputs.publish == 'true'
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        if: steps.plan.outputs.publish == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and publish AMD64 and ARM64
+        id: build
+        if: steps.plan.outputs.publish == 'true'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+            ${{ steps.plan.outputs.version_image }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.title=PairRight Relay
+            org.opencontainers.image.description=Encrypted file and message relay with verified pairing
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+      - name: Check the published image by digest
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          export PAIRRIGHT_IMAGE="$IMAGE@$DIGEST"
+          sh start.sh --image "$PAIRRIGHT_IMAGE"
+          curl --fail http://127.0.0.1:8080/health
+          docker compose -f compose.yaml -f compose.registry.yaml down
+          echo "Published `$PAIRRIGHT_IMAGE`" >> "$GITHUB_STEP_SUMMARY"
+          if docker --config "$(mktemp -d)" manifest inspect "$PAIRRIGHT_IMAGE" >/dev/null 2>&1; then
+            echo 'Anonymous registry access confirmed.'
+          else
+            echo 'Anonymous registry access unavailable. Use the public release bundles.'
+          fi
+
+  release:
+    name: Publish versioned GitHub Release
+    needs: publish
+    if: needs.publish.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: read
+    env:
+      TAG: ${{ needs.publish.outputs.tag }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Test both architecture manifests and build offline bundles
+        run: bash scripts/package.sh "$DIGEST"
+      - name: Start the packaged build without Compose or a registry pull
+        run: |
+          set -euo pipefail
+          name="pairright-relay-$TAG-linux-amd64"
+          tar -xzf "dist/$name.tar.gz" -C "$RUNNER_TEMP"
+          PAIRRIGHT_NO_COMPOSE=1 sh "$RUNNER_TEMP/$name/start.sh" --bundle
+          curl --fail http://127.0.0.1:8080/health
+      - name: Create the tag and release for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp "releases/$TAG.md" "$RUNNER_TEMP/notes.md"
+          printf '\n**Image digest**\n\n`ghcr.io/kali-guru/pairright-relay@%s`\n' "$DIGEST" >> "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "PairRight Relay $TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" dist/*.tar.gz dist/SHA256SUMS

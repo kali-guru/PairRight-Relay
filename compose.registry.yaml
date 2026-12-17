@@ -1,0 +1,5 @@
+# Overlay either compose.yaml or compose.https.yaml with a prebuilt image.
+# Start with --no-build to keep the selected image and the original named volumes.
+services:
+  relay:
+    image: ${PAIRRIGHT_IMAGE:?Set PAIRRIGHT_IMAGE to the release image or digest}

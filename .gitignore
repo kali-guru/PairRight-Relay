@@ -13,3 +13,8 @@ __pycache__/
 .coverage
 .DS_Store
 node_modules/
+
+# Locally extracted or generated release files
+dist/
+/image.tar
+/PLATFORM

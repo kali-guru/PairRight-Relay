@@ -1,5 +1,7 @@
 # PairRight Relay
 
+[Download a release](https://github.com/kali-guru/PairRight-Relay/releases/latest) · [Docker package](https://github.com/kali-guru/PairRight-Relay/pkgs/container/pairright-relay) · [Build and test results](https://github.com/kali-guru/PairRight-Relay/actions/workflows/ci.yml)
+
 A self-hosted web app for sending files and text across networks with end-to-end encryption. Every account has **Send**, **Receive** and **History**. Connect with a private code or make your account visible for five minutes to accept requests on the same relay. The sender checks the account name and matching digits before the browser uploads anything from the selected file or message.
 
 ![An encrypted transfer between a laptop and a phone](relay/static/route.svg)
@@ -8,7 +10,13 @@ The browser generates the keys, signs transfers, encrypts content and verifies r
 
 **Use test data.** This is an educational implementation with a custom certificate format and online demo authority. It has not had an independent security audit. The relay serves the JavaScript and can see account names, routing, approximate sizes and timing. Read [the trust model](docs/protocol.md) before deploying.
 
-## Start on your computer
+## Use a prebuilt release
+
+Download the appropriate **Linux bundle** and `SHA256SUMS` from [Releases](https://github.com/kali-guru/PairRight-Relay/releases/latest). Choose AMD64 for `x86_64` or ARM64 for `aarch64`. Run `sha256sum --check --ignore-missing SHA256SUMS` in the download folder and confirm your archive reports `OK`. Extract the bundle, open the extracted folder and run `sudo sh start.sh --bundle` with Docker Engine running. This starts the included image without a build or a registry login. The automatic GitHub source downloads only contain code.
+
+Alternatively, use the [GitHub Container Registry instructions](docs/releases.md) to pull a versioned image or an exact digest. Either approach uses the same localhost address and data volume as the source build.
+
+## Start on your computer from source
 
 From the project folder, run the local launcher. It uses Docker Compose when available and can also run on Docker Engine alone. On Linux, if Docker requires administrator access, use `sudo sh start.sh`.
 
