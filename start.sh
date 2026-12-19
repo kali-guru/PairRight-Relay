@@ -81,6 +81,7 @@ fi
 if [ -z "$existing" ]; then
     docker run -d --name "$name" --label io.pairright.local=1 \
         --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL \
+        --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
         -p 127.0.0.1:8080:8080 -v "$volume:/data" "$image"
 fi
 attempt=0

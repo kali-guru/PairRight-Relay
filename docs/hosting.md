@@ -30,9 +30,11 @@ docker compose -f compose.https.yaml exec relay python -m flask --app relay fing
 | PAIRRIGHT_DATA | Directory for the SQLite database and encrypted CA. Defaults to data in Python and /data in Docker. |
 | PAIRRIGHT_CA_PASSWORD | Secret of at least 32 bytes. The HTTPS example requires it. Without this setting the local demo writes a random unlock file beside the CA, so a complete copy of that directory can unlock it. |
 | PAIRRIGHT_HTTPS | Set to 1 for HTTPS deployments to mark the session cookie Secure. TLS terminates at Caddy. |
-| PAIRRIGHT_SWEEP | Set to 1 in the container to sweep expired transfers every minute. Other runs sweep during API traffic or via the purge command. |
+| PAIRRIGHT_SWEEP | Set to 1 in the container to sweep expired transfers, sessions, requests, visibility entries, challenges and rate counters every minute. Other runs sweep during API traffic or via the purge command. |
 | RELAY_DOMAIN | Public hostname for the Caddy example. |
 | CHROME_PATH | Optional browser executable used only by the UI test. |
+
+The relay runs as a non-root user with a read-only container filesystem. It writes persistent state to /data and uses a small temporary filesystem at /tmp. Docker supplies the same restrictions for source and release builds. The HTTPS configuration sends a one-year HSTS policy for the configured host. Use a dedicated hostname and maintain a valid TLS certificate for it.
 
 This version uses one application worker, SQLite transactions and in-memory JSON encoding of each transfer. Base64 adds about one third to the network payload. Budget server and client memory for multiple copies. The server limits each sender to 100 retained packages, 128 MiB of ciphertext and five open invitations or requests in total. The demo rates requests by direct client address. A reverse proxy can cause multiple visitors to share a limit. These limits do not bound total disk use across registrations.
 

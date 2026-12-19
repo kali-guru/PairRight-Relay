@@ -1,5 +1,7 @@
 """Protocol and storage checks with test-only identities and disposable data."""
 
+import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from secrets import token_bytes
@@ -7,7 +9,7 @@ from secrets import token_bytes
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from relay import connect, create_app, pki
+from relay import connect, create_app, pki, receipt
 from relay.pki import digest, encode, frame, sign, spki
 
 
@@ -323,7 +325,9 @@ def test_https_requires_external_secret_and_secure_cookie(tmp_path, monkeypatch)
     monkeypatch.setenv("PAIRRIGHT_CA_PASSWORD", "secure-configuration-fixture-only-123")
     server = create_app(tmp_path)
     user = Client(server, "alice")
-    assert user.http.get_cookie("pairright_session").secure
+    cookie = user.http.get_cookie("pairright_session")
+    assert cookie.secure and cookie.http_only and cookie.same_site == "Strict"
+    assert user.http.get("/").headers["Strict-Transport-Security"] == "max-age=31536000"
     assert not (tmp_path / "local-unlock.key").exists()
 
 
@@ -442,3 +446,95 @@ def test_discovery_migration_preserves_pending_invite(app, users):
     assert replacement.config["ROOT_KEY"] == alice.root
     assert bob.post("join", code=invite["code"])["sender"] == alice.cert
     assert not alice.post("list")["available"]
+
+
+@pytest.mark.parametrize(
+    "url,status",
+    [("/", 200), ("/health", 200), ("/static/app.js", 200), ("/missing", 404)],
+)
+def test_browser_policy_on_pages_assets_and_errors(app, url, status):
+    response = app.test_client().get(url)
+    assert response.status_code == status
+    headers = response.headers
+    assert "Strict-Transport-Security" not in headers
+    assert headers["Cache-Control"] == "no-store"
+    assert headers["X-Frame-Options"] == "DENY"
+    assert headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert headers["Referrer-Policy"] == "no-referrer"
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    for feature in ("geolocation", "microphone", "camera"):
+        assert feature + "=()" in headers["Permissions-Policy"]
+
+
+def test_manual_cleanup_during_idle_period(app, users, monkeypatch):
+    alice, bob, _ = users
+    alice.post("challenge", name="alice")
+    bob.post("visibility", enabled=True)
+    alice.post("request", recipient=bob.id)
+    stamp = pki.now()
+    monkeypatch.setattr(pki, "now", lambda: stamp + 3601)
+    result = app.test_cli_runner().invoke(args=["purge"])
+    assert result.exit_code == 0
+    with connect(app.config["DATABASE"]) as db:
+        for table in ("sessions", "challenges", "offers", "availability", "rates"):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM certs").fetchone()[0] == 3
+
+
+def test_offline_receipt_cli(users, tmp_path, monkeypatch, capsys):
+    alice, bob, _ = users
+    tid = alice.pair(bob)
+    packet = alice.packet(tid, bob)
+    checksum = alice.post("send", **packet)["digest"]
+    ack = sign(bob.key, frame("verified", tid, alice.id, bob.id, checksum))
+    bob.post("receipt", id=tid, receipt=ack)
+    entry = alice.post("list")["entries"][0]
+    transfer = {
+        key: entry[key]
+        for key in (
+            "id",
+            "sender",
+            "recipient",
+            "iv",
+            "wrapped",
+            "digest",
+            "signature",
+            "receipt",
+        )
+    }
+    export = {"version": 1, "root": alice.root, "transfer": transfer}
+    for role, client in [("sender", alice), ("recipient", bob)]:
+        export[role] = {k: v for k, v in client.cert.items() if k != "state"}
+    path = tmp_path / "receipt.json"
+    path.write_text(json.dumps(export))
+    root = digest(pki.decode(alice.root))
+    monkeypatch.setattr(sys, "argv", ["receipt", str(path), "--root", root])
+    receipt.main()
+    output = capsys.readouterr().out
+    assert "@alice to @bob" in output and checksum in output
+    assert "Offline evidence only" in output
+    path.write_text('{"version":1,"version":1}')
+    with pytest.raises(SystemExit) as exc:
+        receipt.main()
+    assert exc.value.code == 1
+    assert "Duplicate field" in capsys.readouterr().err
+
+
+def test_authority_backup_restores_account_and_pairing(app, users, tmp_path):
+    alice, bob, _ = users
+    invitation = alice.post("invite")
+    backup = tmp_path / "restore"
+    backup.mkdir(mode=0o700)
+    for filename in ("authority.pem", "local-unlock.key"):
+        (backup / filename).write_bytes((tmp_path / filename).read_bytes())
+    with (
+        connect(app.config["DATABASE"]) as source,
+        connect(backup / "relay.sqlite3") as target,
+    ):
+        source.backup(target)
+    restored = create_app(backup)
+    assert restored.config["ROOT_KEY"] == alice.root
+    bob.http = restored.test_client()
+    assert bob.post("identity", **bob.identity("unlock"))["cert"] == bob.cert
+    assert bob.post("join", code=invitation["code"])["sender"] == alice.cert

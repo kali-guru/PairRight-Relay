@@ -4,6 +4,7 @@ import os
 import secrets
 import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
 
 import click
@@ -20,6 +21,14 @@ def connect(path):
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     return db
+
+
+def purge_expired(db):
+    """Apply the same expiry policy on requests, scheduled runs and manual cleanup."""
+    stamp = pki.now()
+    for table in ("sessions", "challenges", "rates", "availability", "offers"):
+        db.execute(f"DELETE FROM {table} WHERE expires<=?", (stamp,))
+    return db.execute("DELETE FROM transfers WHERE expires<=?", (stamp,)).rowcount
 
 
 def create_app(data_dir=None):
@@ -83,16 +92,7 @@ def create_app(data_dir=None):
         g.db = connect(path)
         # Authorize and change state in one transaction, including single-use codes.
         g.db.execute("BEGIN IMMEDIATE")
-        stamp = pki.now()
-        for table in (
-            "sessions",
-            "challenges",
-            "rates",
-            "transfers",
-            "availability",
-            "offers",
-        ):
-            g.db.execute(f"DELETE FROM {table} WHERE expires<=?", (stamp,))
+        purge_expired(g.db)
 
     @app.after_request
     def finish(response):
@@ -105,9 +105,14 @@ def create_app(data_dir=None):
                 "Referrer-Policy": "no-referrer",
                 "X-Content-Type-Options": "nosniff",
                 "Cross-Origin-Opener-Policy": "same-origin",
+                "Cross-Origin-Resource-Policy": "same-origin",
+                "X-Frame-Options": "DENY",
+                "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
                 "Cache-Control": "no-store",
             }
         )
+        if app.config["SECURE"]:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
 
     @app.teardown_request
@@ -135,8 +140,7 @@ def create_app(data_dir=None):
     @click.argument("name")
     def revoke(name):
         """Disable a lost or compromised identity and clear its transfers."""
-        db = connect(path)
-        with db:
+        with closing(connect(path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             cert = db.execute(
                 "SELECT id FROM certs WHERE name=? AND state='active'", (name,)
@@ -144,7 +148,6 @@ def create_app(data_dir=None):
             if not cert:
                 raise click.ClickException("No active identity with that name.")
             invalidate(db, cert["id"], "revoked")
-        db.close()
         click.echo("Identity revoked.")
 
     @app.cli.command("fingerprint")
@@ -154,30 +157,23 @@ def create_app(data_dir=None):
 
     @app.cli.command("purge")
     def purge():
-        """Remove expired transfers even on an idle installation."""
-        db = connect(path)
-        with db:
-            count = db.execute(
-                "DELETE FROM transfers WHERE expires<=?", (pki.now(),)
-            ).rowcount
-        db.close()
-        click.echo(f"Removed {count} expired transfers.")
+        """Remove expired temporary records even on an idle installation."""
+        with closing(connect(path)) as db, db:
+            count = purge_expired(db)
+        click.echo(
+            f"Removed {count} expired transfers and cleared expired temporary records."
+        )
 
     if os.getenv("PAIRRIGHT_SWEEP") == "1":
         # In the single-worker container, also purge on idle installations.
         def sweep():
             stop = threading.Event()
             while not stop.wait(60):
-                db = connect(path)
                 try:
-                    with db:
-                        db.execute(
-                            "DELETE FROM transfers WHERE expires<=?", (pki.now(),)
-                        )
+                    with closing(connect(path)) as db, db:
+                        purge_expired(db)
                 except sqlite3.Error:
                     app.logger.exception("Expiry sweep failed")
-                finally:
-                    db.close()
 
         threading.Thread(target=sweep, daemon=True).start()
     return app

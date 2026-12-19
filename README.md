@@ -1,5 +1,7 @@
 # PairRight Relay
 
+[![Security, quality and release checks](https://github.com/kali-guru/PairRight-Relay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kali-guru/PairRight-Relay/actions/workflows/ci.yml)
+
 [Download a release](https://github.com/kali-guru/PairRight-Relay/releases/latest) · [Docker package](https://github.com/kali-guru/PairRight-Relay/pkgs/container/pairright-relay) · [Build and test results](https://github.com/kali-guru/PairRight-Relay/actions/workflows/ci.yml)
 
 A self-hosted web app for sending files and text across networks with end-to-end encryption. Every account has **Send**, **Receive** and **History**. Connect with a private code or make your account visible for five minutes to accept requests on the same relay. The sender checks the account name and matching digits before the browser uploads anything from the selected file or message.
@@ -82,6 +84,9 @@ Use Node.js 24 for the Web Crypto tests. For the browser test you can set CHROME
 - [Relay API](docs/api.md)
 - [Test cases and demonstration](docs/testing.md)
 - [Self-hosting and recovery](docs/hosting.md)
+- [Security policy and private reporting](SECURITY.md)
+- [Contributing and quality checks](CONTRIBUTING.md)
+- [Release history](CHANGELOG.md)
 
 ## License and credits
 

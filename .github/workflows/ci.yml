@@ -1,4 +1,4 @@
-name: PairRight checks and releases
+name: PairRight security, quality and releases
 on:
   push:
     branches: ['**']
@@ -11,25 +11,49 @@ permissions:
   contents: read
 jobs:
   tests:
+    name: Security and quality checks
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
           cache: pip
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
+          package-manager-cache: false
       - run: python -m pip install -r requirements-dev.txt
-      - run: python -m pytest -q
+      - name: Check dependencies, formatting and code quality
+        run: |
+          python -m pip check
+          ruff check relay tests configure.py
+          ruff format --check relay tests configure.py
+          for script in relay/static/*.js tests/*.js; do node --check "$script"; done
+      - name: Test security controls, recovery and delivery
+        run: |
+          python -m coverage run --branch --source=relay -m pytest -q --junitxml=test-results.xml
+          python -m coverage xml
+          python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --fail-under=90
+      - name: Retain test and coverage reports for seven days
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python-test-results
+          path: |
+            coverage.xml
+            test-results.xml
+          retention-days: 7
+          if-no-files-found: warn
       - run: node --test tests/client.test.js
       - run: python -m playwright install --with-deps chromium
       - run: python -m tests.browser
   docker:
+    name: Container safeguards and persistence
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -42,6 +66,13 @@ jobs:
           bash -n scripts/package.sh
           bash -n scripts/release-plan.sh
       - run: sh start.sh
+      - name: Verify runtime restrictions
+        run: |
+          id=$(docker compose ps -q relay)
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$id")" = true
+          test "$(docker compose exec -T relay id -u)" != 0
+          docker inspect -f '{{json .HostConfig.CapDrop}}' "$id" | jq -e 'index("ALL") != null'
+          docker inspect -f '{{json .HostConfig.SecurityOpt}}' "$id" | jq -e 'any(.[]; startswith("no-new-privileges"))'
       - name: Check health and persistence across restarts
         run: |
           curl --fail http://127.0.0.1:8080/health
@@ -54,6 +85,7 @@ jobs:
           root=$(docker compose exec -T relay python -m flask --app relay fingerprint)
           docker compose down
           PAIRRIGHT_NO_COMPOSE=1 sh start.sh
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' pairright-local)" = true
           curl --fail http://127.0.0.1:8080/health
           docker stop pairright-local
           sh start.sh
@@ -136,7 +168,7 @@ jobs:
           sh start.sh --image "$PAIRRIGHT_IMAGE"
           curl --fail http://127.0.0.1:8080/health
           docker compose -f compose.yaml -f compose.registry.yaml down
-          echo "Published `$PAIRRIGHT_IMAGE`" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published `%s`\n' "$PAIRRIGHT_IMAGE" >> "$GITHUB_STEP_SUMMARY"
           if docker --config "$(mktemp -d)" manifest inspect "$PAIRRIGHT_IMAGE" >/dev/null 2>&1; then
             echo 'Anonymous registry access confirmed.'
           else
