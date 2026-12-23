@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { hashBlob } from "./sha256.js";
 
 export function sizeLabel(n) {
@@ -43,13 +44,13 @@ export async function fileViewer({ name, blob }, index, keepURL, download) {
     media.alt = name;
     media.src = keepURL(blob, mime);
     media.onerror = () =>
-      media.replaceWith(element("small", "Preview unavailable. You can still download the file."));
+      media.replaceWith(element("small", t("Preview unavailable. You can still download the file.")));
     panel.append(media);
   } else if (["txt", "md", "csv", "log", "json"].includes(ext)) {
     panel.append(element("pre", new TextDecoder().decode(await blob.slice(0, 65536).arrayBuffer())));
-    if (blob.size > 65536) panel.append(element("small", "Preview limited to the first 64 KiB."));
+    if (blob.size > 65536) panel.append(element("small", t("Preview limited to the first 64 KiB.")));
   } else if (ext === "pdf" && (await blob.slice(0, 5).text()) === "%PDF-") {
-    const pdf = element("a", "Open PDF in a new tab");
+    const pdf = element("a", t("Open PDF in a new tab"));
     pdf.href = keepURL(blob, "application/pdf");
     pdf.rel = "noopener noreferrer";
     pdf.target = "_blank";
@@ -57,7 +58,7 @@ export async function fileViewer({ name, blob }, index, keepURL, download) {
   }
   const details = element("div");
   details.className = "fileHash";
-  details.append(element("small", "Original file SHA-256"), element("code", await hashBlob(blob)));
+  details.append(element("small", t("Original file SHA-256")), element("code", await hashBlob(blob)));
   panel.append(details);
   if (download) panel.append(download(name, blob));
   return panel;

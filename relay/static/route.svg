@@ -1,4 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 290" fill="none">
+ <style>
+  .trip{animation:trip 2.4s cubic-bezier(.35,0,.2,1)}
+  @keyframes trip{0%{transform:translate(-158px,62px) scale(.55)}45%{transform:translate(-78px,-22px) scale(.85)}100%{transform:none}}
+  .trip{transform-origin:283px 100px}
+  @media (prefers-reduced-motion:reduce){.trip{animation:none}}
+ </style>
  <defs>
   <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".9" fill="#397566" opacity=".3"/></pattern>
   <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#fee2c1"/><stop offset="1" stop-color="#ffac78"/></linearGradient>
@@ -23,12 +29,14 @@
    <path d="M32 12h20M31 132h22"/>
    <circle cx="42" cy="72" r="22" fill="#a1edc7"/><path d="m32 72 7 7 14-15" stroke-width="4"/>
   </g>
+  <g class="trip">
   <g transform="translate(244,70) rotate(9 39 32)">
    <rect x="4" y="5" width="78" height="60" rx="8" fill="#143f36"/>
    <rect width="78" height="60" rx="8" fill="#fffaf0"/>
    <path d="m2 6 37 27L76 6M4 55l28-26m14 0 28 26"/>
    <path d="M33 33v-6a6 6 0 0 1 12 0v6" fill="#fffaf0"/>
    <rect x="28" y="32" width="22" height="17" rx="3" fill="#ffb46e"/>
+  </g>
   </g>
   <path d="M80 98V80m-9 9h18m296-25V50m-7 7h14" stroke-width="2.5"/>
  </g>

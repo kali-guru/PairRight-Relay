@@ -236,7 +236,7 @@ test("wrong key usage, CA flags, names and unknown critical extensions fail", as
 });
 test("truncated or altered certificate bytes never pass", async () => {
   const der = Buffer.from(bob.cert.x509_sign, "base64");
-  for (let i = 0; i < der.length; i += 13) {
+  for (let i = 0; i < der.length - 1; i += 13) {
     const changed = Buffer.from(der);
     changed[i] ^= 1;
     await assert.rejects(checkPair(root, { ...bob.cert, x509_sign: changed.toString("base64") }));

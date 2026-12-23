@@ -45,6 +45,8 @@ class Limits:
             transfers=setting("MAX_TRANSFERS", 2000),
             uploads=setting("MAX_UPLOADS", 3),
         )
+        if limits.transfer > 1024 * MIB:
+            raise RuntimeError("PAIRRIGHT_MAX_TRANSFER_MB can be at most 1024.")
         if not limits.transfer <= limits.account <= limits.storage:
             raise RuntimeError(
                 "Set PAIRRIGHT_MAX_TRANSFER_MB no higher than PAIRRIGHT_ACCOUNT_STORAGE_MB, "

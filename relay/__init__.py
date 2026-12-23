@@ -1,5 +1,7 @@
 """Application factory for the single-host relay."""
 
+import base64
+import hashlib
 import os
 import re
 import secrets
@@ -8,7 +10,7 @@ import threading
 from contextlib import closing
 from pathlib import Path
 
-from flask import Flask, Response, g, jsonify, render_template, request
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -63,6 +65,14 @@ def upgrade(db, root, origin):
     db.commit()
 
 
+def script_policy():
+    """Allow our own files and the one inline import map that pins their digests."""
+    page = Path(__file__).with_name("templates") / "index.html"
+    pins = re.search(rb'<script type="importmap">(.*?)</script>', page.read_bytes())
+    digest = base64.b64encode(hashlib.sha256(pins[1]).digest()).decode()
+    return f"script-src 'self' 'sha256-{digest}'"
+
+
 def read_configuration():
     enrollment = os.environ.get("PAIRRIGHT_ENROLLMENT") or "open"
     if enrollment not in ("open", "token", "approval", "closed"):
@@ -80,6 +90,7 @@ def read_configuration():
 def create_app(data_dir=None):
     app = Flask(__name__)
     enrollment, origin = read_configuration()
+    scripts = script_policy()
     limits = Limits.from_environment()
     folder = Path(data_dir or os.environ.get("PAIRRIGHT_DATA", "data")).resolve()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -186,14 +197,15 @@ def create_app(data_dir=None):
             g.db.commit()
         response.headers.update(
             {
-                "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; "
+                "Content-Security-Policy": f"default-src 'self'; {scripts}; "
+                "frame-ancestors 'none'; object-src 'none'; "
                 "base-uri 'none'; form-action 'self'; img-src 'self' blob:; media-src 'self' blob:",
                 "Referrer-Policy": "no-referrer",
                 "X-Content-Type-Options": "nosniff",
                 "Cross-Origin-Opener-Policy": "same-origin",
                 "Cross-Origin-Resource-Policy": "same-origin",
                 "X-Frame-Options": "DENY",
-                "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+                "Permissions-Policy": "camera=(self), microphone=(), geolocation=(), payment=(), usb=()",
                 "Cache-Control": "no-store",
             }
         )
@@ -216,9 +228,24 @@ def create_app(data_dir=None):
     def http_error(error):
         return jsonify(error=error.description), error.code
 
+    # The client is served byte for byte, so anyone can compare it with a release.
+    # These paths sit at the root because a service worker only controls paths below it.
     @app.get("/")
     def home():
-        return render_template("index.html")
+        return send_from_directory(app.root_path, "templates/index.html")
+
+    @app.get("/sw.js")
+    @app.get("/client-manifest.json")
+    def client_file():
+        return send_from_directory(app.static_folder, request.path[1:])
+
+    @app.get("/manifest.webmanifest")
+    def web_manifest():
+        return send_from_directory(
+            app.static_folder,
+            "manifest.webmanifest",
+            mimetype="application/manifest+json",
+        )
 
     @app.get("/health")
     def health():

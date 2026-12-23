@@ -21,7 +21,8 @@ const data = (...parts) => utf8.encode(JSON.stringify(["pairright/1", ...parts])
 const unpack = (bytes) => JSON.parse(text.decode(bytes));
 export const CHUNK = 4 * 1024 ** 2;
 export const TAG = 16;
-export const MAX = 256 * 1024 ** 2;
+// The protocol ceiling. Each relay sets its own lower limit.
+export const MAX = 1024 ** 3;
 export const username = /^[a-z][a-z0-9_]{2,23}$/;
 export const hash = async (bytes) => hex(await subtle.digest("SHA-256", bytes));
 export const fingerprint = (str) => hash(raw(str));
@@ -66,10 +67,14 @@ export async function trust(root, cert, expected, api, { imported = false } = {}
     cert.state === "active" && cert.start <= now && now < cert.end,
     "Certificate inactive or expired. Check your clock.",
   );
-  // Require a fresh positive response for this viewer. Cached status cannot be replayed.
+  await live(root, cert.id, api);
+}
+
+// Require a fresh positive response for this viewer. Cached status cannot be replayed.
+export async function live(root, id, api) {
   const nonce = hex(random(16));
-  const status = await api("status", { id: cert.id, nonce });
-  await verify(root, data("active", cert.id, nonce), status.proof);
+  const status = await api("status", { id, nonce });
+  await verify(root, data("active", id, nonce), status.proof);
 }
 
 async function vaultKey(password, salt) {

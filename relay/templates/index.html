@@ -2,12 +2,34 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#f8f8f2" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#eaf1ee" />
+    <meta
+      name="description"
+      content="Send files and messages with end-to-end encryption and check who receives them."
+    />
     <title>PairRight Relay</title>
-    <link rel="icon" href="/static/mark.svg" />
-    <link rel="stylesheet" href="/static/app.css" />
-    <script type="module" src="/static/app.js"></script>
+    <link rel="icon" href="/static/mark.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- integrity:start -->
+    <link rel="stylesheet" href="/static/app.css" integrity="sha384-r7EQJs8AwTpBbipfjl7O+kYCsRBec/6qZwIYvSsa3cw7QpagbIvoyjuW5IURwJWn" />
+    <script src="/static/theme.js" integrity="sha384-2pTHHikdik8TlT6Z8+tQvelKyb1B384L0FqF+KKwLzpFXEHfwRz2QmKUdJKnSzdJ"></script>
+    <script type="importmap">{"integrity":{"/static/app.js":"sha384-tbPOvG+qet9Kdgfb/yJr95kXV9mInG1jqgMYMga9bXdy0EDiTZPoUWqaUDAkfJ9T","/static/crypto.js":"sha384-83WeyK+sxJ/0EJGuduQTCcTHvPHySYWeBaMP1rj9jTPLPTrlwIhcDNk0m0CYmzz4","/static/files.js":"sha384-bKhFuvobBJlfjxugtnMNv6qzJBDoDvriyHdDrd7/CHKtz0D3ecI2hRAqcJnTQcr0","/static/i18n.js":"sha384-3CblDX25PWF0Teo6f0K8UWAh9l4v7YJgG2poH6TM6q3hLUaXfyGbFqNfFKDGPEPa","/static/ledger.js":"sha384-DHyiKchnYfUNEy4H0dsE1jLHOk7y5ldvQA5d8yWOYsz0VNxhqjF4pxVdqpkX9hxJ","/static/ne.js":"sha384-r4ybueovL2ukGFnX4GtWYW1zOJZWLAECGENcth9Fs7dutc6VPaWjNK553rEec/qK","/static/pairing.js":"sha384-yUPgnsxcje+Kypz9IWBffPs9nGxoUMS2BV8jQXNJbRAODwzRjVR23OJB4O00u1k+","/static/pwa.js":"sha384-Lw9+zGuoH957fSeHO4LJFOx5bvwY+7SmC3rBh2/1Psaw9GIHTGmEyD5CHCamXwTC","/static/security.js":"sha384-Ah6yGt1SREnlftD7Xr7UGBSIkZYsyIX7gRakCoUPCvd3XYWse25eaQ+qzV+nXJxT","/static/sha256.js":"sha384-KbOcuxfi8IKq5hbPdiadnkxhhQwSHeu/NJZIstrNcrNry+enHf0a6pUq9w5O3PHW","/static/vendor/qr-decode.js":"sha384-J2GV3M2pYFfrEPHDGwtiRoBu5oYFLxZC8dGhHzNWsQE+aeCYmTtBGzlH6cbHQkeX","/static/vendor/qr.js":"sha384-dWYvxEPuCFvUUl5FJjEAVyszRm8PuUSRlBN7i3C1i23k6Cqw7SaBKWGORgKrecGh","/static/x509.js":"sha384-by/3s4mJSxLsjYwYwvVbpjx6CPGWzf80OM0YqS0xATGC2sJuid5XvGYcLLPC26m8"}}</script>
+    <link rel="modulepreload" href="/static/crypto.js" />
+    <link rel="modulepreload" href="/static/files.js" />
+    <link rel="modulepreload" href="/static/i18n.js" />
+    <link rel="modulepreload" href="/static/ledger.js" />
+    <link rel="modulepreload" href="/static/ne.js" />
+    <link rel="modulepreload" href="/static/pairing.js" />
+    <link rel="modulepreload" href="/static/pwa.js" />
+    <link rel="modulepreload" href="/static/security.js" />
+    <link rel="modulepreload" href="/static/sha256.js" />
+    <link rel="modulepreload" href="/static/vendor/qr.js" />
+    <link rel="modulepreload" href="/static/x509.js" />
+    <script type="module" src="/static/app.js" integrity="sha384-tbPOvG+qet9Kdgfb/yJr95kXV9mInG1jqgMYMga9bXdy0EDiTZPoUWqaUDAkfJ9T"></script>
+    <!-- integrity:end -->
   </head>
   <body>
     <svg class="sprites" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -23,11 +45,9 @@
       <symbol id="i-text" viewBox="0 0 24 24">
         <path d="M21 12a9 9 0 0 1-12 8.5L3 21l.8-5a9 9 0 1 1 17.2-4ZM8 10h8m-8 4h5" />
       </symbol>
-
       <symbol id="i-clock" viewBox="0 0 24 24">
         <path d="M3 12a9 9 0 1 0 2-5.7L3 9m0-5v5h5m4-2v5l3.5 2.5" />
       </symbol>
-
       <symbol id="i-cloud" viewBox="0 0 24 24">
         <path d="M7 18H6a5 5 0 1 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8h-2m-5 3V10m-4 4 4-4 4 4" />
       </symbol>
@@ -40,82 +60,134 @@
         <circle cx="12" cy="12" r="2" />
         <path d="M8 7a7 7 0 0 0 0 10M16 7a7 7 0 0 1 0 10M5 4a11 11 0 0 0 0 16M19 4a11 11 0 0 1 0 16" />
       </symbol>
-
-      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6" /></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3 4.5 6v5.5c0 4.6 3.1 7.8 7.5 9.5 4.4-1.7 7.5-4.9 7.5-9.5V6L12 3Zm-3.5 9 2.5 2.5 4.5-5" />
+      </symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24">
+        <path d="M4 7h9m4 0h3M4 17h3m4 0h9" />
+        <circle cx="15" cy="7" r="2" />
+        <circle cx="9" cy="17" r="2" />
+      </symbol>
+      <symbol id="i-qr" viewBox="0 0 24 24">
+        <path d="M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h2v2h-2v-2Zm4 0h2m-2 4v2m2-2v2m-6 0h2" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" pathLength="1" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19L12 4Zm0 6v4.5m0 2.5v.1" /></symbol>
+      <symbol id="i-fail" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11m0-11-11 11" /></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 11v7m0-12v.2" stroke-width="2.6" /></symbol>
+      <symbol id="i-parcel" viewBox="0 0 24 24"><path d="M3 6h18v13H3V6Zm0 1 9 7 9-7" /></symbol>
     </svg>
+    <a class="skip" href="#main">Skip to content</a>
     <header>
       <div class="container bar">
         <div class="brand">
-          <img src="/static/mark.svg" alt="" width="40" height="40" />PairRight <span>Relay</span>
+          <img src="/static/mark.svg" alt="" width="36" height="36" />
+          <span>PairRight</span>
         </div>
-        <div id="visitor"><button class="quiet" id="guide">How it works</button></div>
-        <nav id="sections" aria-label="Workspace" hidden>
+        <nav id="sections" class="segments" aria-label="Workspace" hidden>
           <button data-page="send" aria-pressed="true">
-            <svg><use href="#i-send" /></svg>Send<span id="sendDot" hidden></span>
+            <svg><use href="#i-send" /></svg><span>Send</span><span id="sendDot" hidden></span>
           </button>
           <button data-page="receive" aria-pressed="false">
-            <svg><use href="#i-in" /></svg>Receive<span id="count" aria-live="polite" hidden></span>
+            <svg><use href="#i-in" /></svg><span>Receive</span
+            ><span id="count" aria-live="polite" hidden></span>
           </button>
           <button data-page="history" aria-pressed="false">
-            <svg><use href="#i-clock" /></svg>History
+            <svg><use href="#i-clock" /></svg><span>History</span>
+          </button>
+          <button data-page="security" aria-pressed="false">
+            <svg><use href="#i-shield" /></svg><span>Security</span><span id="alertDot" hidden></span>
           </button>
         </nav>
-        <nav id="member" aria-label="Account" hidden>
-          <button class="quiet" id="profile" title="Identity, certificates and key backup"></button>
-          <button id="lock" class="secondary">
-            <svg><use href="#i-lock" /></svg>Lock
+        <div class="tools">
+          <div id="visitor"><button class="quiet" id="guide">How it works</button></div>
+          <div id="member" hidden>
+            <button class="quiet" id="profile" title="Identity, certificates and key backup"></button>
+            <button id="lock" class="secondary">
+              <svg><use href="#i-lock" /></svg><span>Lock</span>
+            </button>
+          </div>
+          <button class="quiet icon" id="openSettings" popovertarget="settings" aria-label="Settings">
+            <svg><use href="#i-settings" /></svg>
           </button>
-        </nav>
+        </div>
       </div>
     </header>
-    <main class="container">
-      <noscript>Enable JavaScript for browser encryption.</noscript>
+    <div id="settings" popover>
+      <fieldset>
+        <legend>Theme</legend>
+        <div class="segments" id="themes">
+          <button data-theme="system" aria-pressed="true">System</button>
+          <button data-theme="light" aria-pressed="false">Light</button>
+          <button data-theme="dark" aria-pressed="false">Dark</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Language</legend>
+        <div class="segments" id="languages">
+          <button data-language="en" aria-pressed="true" lang="en">English</button>
+          <button data-language="ne" aria-pressed="false" lang="ne">नेपाली</button>
+        </div>
+      </fieldset>
+      <button id="install" class="secondary" hidden>Install app</button>
+    </div>
+    <div class="notices container">
       <p role="alert" class="notice" id="error" hidden></p>
       <p role="status" class="notice good" id="note" hidden></p>
+      <div role="status" class="notice update" id="update" hidden>
+        <span>A new version of this app is ready.</span>
+        <button id="applyUpdate" class="secondary">Update and reload</button>
+      </div>
+    </div>
+    <main class="container" id="main">
+      <noscript>Enable JavaScript for browser encryption.</noscript>
       <section id="entry">
         <div class="intro">
-          <div class="eyebrow">
-            <svg><use href="#i-lock" /></svg> End-to-end encrypted
-          </div>
-          <h1>Send it to the <br /><em>right person.</em></h1>
+          <h1>Send it to the right person.</h1>
           <p>
-            Share photos, videos, documents and messages across networks. Check who joined before you
-            send.
+            Files and messages are encrypted on your device. You see who joined and compare matching
+            digits before anything leaves it.
           </p>
           <img
             class="landscape"
             src="/static/route.svg"
+            width="560"
+            height="290"
             alt="An encrypted envelope travels from a laptop to a phone"
           />
         </div>
-        <section class="card account">
+        <section class="panel account">
           <div id="modes" class="segments">
             <button data-mode="create" aria-pressed="true">Create account</button>
             <button data-mode="unlock" aria-pressed="false">Unlock</button>
           </div>
           <h2 id="formTitle">Create your identity</h2>
-          <p id="formIntro">
-            Your private keys stay in this browser. Save a backup after setup to use another device.
+          <p id="formIntro"></p>
+          <p class="invited" id="invited" hidden>
+            Sign in to use the pairing code you opened. It will be filled in for you.
           </p>
           <form id="login">
             <label id="userLabel"
-              >Username<input
+              ><span>Username</span
+              ><input
                 title="Start with a lowercase letter and use 3 to 24 lowercase letters, digits or underscores"
                 id="name"
                 required
                 maxlength="24"
                 minlength="3"
                 pattern="[a-z][a-z0-9_]{2,23}"
-                placeholder="e.g. river_01"
+                placeholder="river_01"
                 autocomplete="username"
                 autocapitalize="none"
                 spellcheck="false"
             /></label>
             <label id="restoreLabel" hidden
-              >Encrypted backup<input id="backup" type="file" accept=".pairright,.json"
+              ><span>Encrypted backup</span
+              ><input id="backup" type="file" accept=".pairright,.json"
             /></label>
             <label
-              >Key passphrase<input
+              ><span>Key passphrase</span
+              ><input
                 id="password"
                 type="password"
                 required
@@ -125,38 +197,53 @@
                 placeholder="At least 12 characters"
             /></label>
             <label id="confirmLabel"
-              >Confirm passphrase<input
-                id="confirm"
-                type="password"
-                required
-                autocomplete="new-password"
+              ><span>Confirm passphrase</span
+              ><input id="confirm" type="password" required autocomplete="new-password"
             /></label>
+            <label id="tokenLabel" hidden
+              ><span>Enrollment token</span
+              ><input
+                id="token"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                maxlength="40"
+                placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
+              /><small>The relay operator gives you this token. It works once.</small></label
+            >
+            <p id="enrollNote" class="hint" hidden></p>
             <button id="submitAuth" type="submit">Create account</button>
           </form>
           <button id="restore" class="quiet">Restore a key backup</button>
         </section>
       </section>
       <section id="workspace" hidden>
-        <div class="heading pageHeading">
-          <h1 id="pageTitle" tabindex="-1">Send</h1>
-          <div class="eyebrow">
-            <svg><use href="#i-lock" /></svg> End-to-end encrypted
-          </div>
-        </div>
-        <section id="sendPage" aria-label="Send workspace">
-          <div class="columns">
-            <section class="card compose">
-              <h2><span class="step">1</span> Choose what to send</h2>
+        <h1 id="pageTitle" tabindex="-1">Send</h1>
+        <section id="sendPage" class="page" aria-label="Send workspace">
+          <ol id="track" data-stage="choose" aria-label="Transfer progress">
+            <li data-step="choose">Choose</li>
+            <li data-step="connect">Connect</li>
+            <li data-step="compare">Compare</li>
+            <li data-step="deliver">Deliver</li>
+            <li class="rail" aria-hidden="true">
+              <span class="parcel"
+                ><svg><use href="#i-parcel" /></svg
+              ></span>
+            </li>
+          </ol>
+          <div class="desk">
+            <section class="compose">
+              <h2>What to send</h2>
               <form id="composer">
                 <div class="segments" id="types">
                   <button type="button" data-kind="file" aria-pressed="true">
-                    <svg><use href="#i-file" /></svg> Files
+                    <svg><use href="#i-file" /></svg><span>Files</span>
                   </button>
                   <button type="button" data-kind="media" aria-pressed="false">
-                    <svg><use href="#i-media" /></svg> Media
+                    <svg><use href="#i-media" /></svg><span>Media</span>
                   </button>
                   <button type="button" data-kind="text" aria-pressed="false">
-                    <svg><use href="#i-text" /></svg> Message
+                    <svg><use href="#i-text" /></svg><span>Message</span>
                   </button>
                 </div>
                 <label class="drop" id="drop">
@@ -165,7 +252,7 @@
                     ><svg><use href="#i-cloud" /></svg
                   ></span>
                   <b id="picked">Choose files or drop them here</b>
-                  <span>Up to 10 files · 256 MiB total</span>
+                  <span id="allowance"></span>
                 </label>
                 <div id="selection" hidden>
                   <div class="heading">
@@ -185,28 +272,23 @@
                 >
               </form>
               <div id="summary" hidden>
-                <p>Ready to send</p>
                 <strong id="sending"></strong>
                 <div id="sendingList"></div>
                 <p class="hint">Your selection stays on this device until you approve the recipient.</p>
               </div>
             </section>
-            <section class="card recipient">
-              <h2><span class="step">2</span> Choose a recipient</h2>
+            <section class="recipient">
+              <h2>Who receives it</h2>
               <div id="choose">
-                <h3>
-                  <svg><use href="#i-signal" /></svg> Available on this relay
-                </h3>
                 <div id="people"></div>
-                <div class="divider">or pair privately</div>
-                <button id="invite" class="broad">
-                  Create pairing code <svg><use href="#i-arrow" /></svg>
-                </button>
+                <div class="divider"><span>or pair privately</span></div>
+                <button id="invite" class="broad">Create pairing code</button>
                 <p class="hint">Share the code with someone who is signed in to this relay.</p>
               </div>
               <div id="pending" hidden>
                 <div id="codeView">
-                  <p>Ask the other person to enter this code on the Receive screen.</p>
+                  <p>Ask the other person to scan this or enter the code on their Receive screen.</p>
+                  <div id="qr"></div>
                   <div class="codeBox">
                     <code id="code"></code><button class="secondary" id="copy">Copy</button>
                   </div>
@@ -218,10 +300,13 @@
                 </div>
                 <div id="approveView" hidden>
                   <h3 id="joinedName"></h3>
+                  <div id="peerTrust"></div>
                   <p>Compare these digits with your recipient over a trusted call or in person.</p>
                   <code class="digits" id="compare"></code>
                   <label class="tick"
-                    ><input type="checkbox" id="matched" /> The username and digits match</label
+                    ><input type="checkbox" id="matched" /><span
+                      >The username and digits match</span
+                    ></label
                   >
                   <button disabled id="approve">Approve and send</button>
                 </div>
@@ -229,46 +314,39 @@
                   <span id="progressText"></span><progress id="progress" max="100"></progress>
                 </div>
                 <div class="heading">
-                  <small id="expires"></small><button class="quiet" id="cancel">Cancel transfer</button>
+                  <small id="expires"></small
+                  ><button class="quiet" id="cancel">Cancel transfer</button>
                 </div>
               </div>
             </section>
           </div>
           <div class="heading">
             <h2>Recently sent</h2>
-            <button class="quiet" id="allSent">
-              View sent history <svg><use href="#i-arrow" /></svg>
-            </button>
+            <button class="quiet" id="allSent">View sent history</button>
           </div>
-          <div id="recent" class="card listing"></div>
+          <div id="recent" class="listing"></div>
         </section>
-        <section id="receivePage" aria-label="Receive workspace" hidden>
-          <section id="requests" class="card" aria-live="polite" hidden>
+        <section id="receivePage" class="page" aria-label="Receive workspace" hidden>
+          <section id="requests" class="panel" aria-live="polite" hidden>
             <h2>Incoming requests</h2>
             <div id="offers"></div>
           </section>
-          <div class="columns">
-            <section class="card discover">
+          <div class="desk">
+            <section class="discover">
               <div class="radar" aria-hidden="true">
-                <span
-                  ><svg><use href="#i-signal" /></svg
-                ></span>
+                <svg><use href="#i-signal" /></svg>
               </div>
-              <div class="visibility">
-                <span class="tag" id="visibilityState">Hidden</span>
-                <h2 id="receiverName"></h2>
-                <p id="audience">
-                  Let other users on this relay see your username and request a transfer for five
-                  minutes.
-                </p>
-                <button id="visibility">Make me visible</button>
-              </div>
+              <span class="tag" id="visibilityState">Hidden</span>
+              <h2 id="receiverName"></h2>
+              <p id="audience"></p>
+              <button id="visibility">Make me visible</button>
             </section>
-            <section class="card receive">
+            <section class="receive">
               <form id="join">
                 <h2>Have a pairing code?</h2>
                 <label
-                  >Enter the sender’s code<input
+                  ><span>Enter the sender’s code</span
+                  ><input
                     id="pair"
                     placeholder="XXXX XXXX XXXX"
                     required
@@ -277,12 +355,21 @@
                     spellcheck="false"
                     maxlength="20"
                 /></label>
-                <button>Join transfer</button>
-                <small>You can join by code while hidden.</small>
+                <p id="linked" class="hint" hidden>
+                  Filled in from a QR code. The sender’s keys are checked when you join.
+                </p>
+                <div class="actions">
+                  <button>Join transfer</button>
+                  <button type="button" id="scan" class="secondary">
+                    <svg><use href="#i-qr" /></svg><span>Scan QR code</span>
+                  </button>
+                </div>
+                <p class="hint">You can join by code while hidden.</p>
               </form>
               <div hidden id="waiting">
                 <h2 id="waitingName"></h2>
-                <p>Tell the sender these digits over a trusted call. Wait for their approval.</p>
+                <div id="senderTrust"></div>
+                <p id="waitingHelp"></p>
                 <code class="digits" id="waitingDigits"></code>
                 <div class="heading">
                   <small id="receiveExpires"></small
@@ -292,18 +379,16 @@
             </section>
           </div>
           <div class="heading">
-            <h2>Received files &amp; messages</h2>
-            <button class="quiet" id="allReceived">
-              View received history <svg><use href="#i-arrow" /></svg>
-            </button>
+            <h2>Received files and messages</h2>
+            <button class="quiet" id="allReceived">View received history</button>
           </div>
           <p class="hint">
             Only you can open a received package. Opening it sends a signed verification receipt.
           </p>
-          <div id="inbox" class="card listing"></div>
+          <div id="inbox" class="listing"></div>
         </section>
-        <section id="historyPage" aria-label="Transfer history" hidden>
-          <div class="heading tools">
+        <section id="historyPage" class="page" aria-label="Transfer history" hidden>
+          <div class="filters">
             <div class="segments" id="filters">
               <button data-filter="all" aria-pressed="true">All</button>
               <button data-filter="in" aria-pressed="false">Received</button>
@@ -320,11 +405,54 @@
           <p class="hint">
             Transfers expire after 24 hours. Save the files or receipts you need before then.
           </p>
-          <div id="history" class="card listing"></div>
+          <div id="history" class="listing"></div>
+        </section>
+        <section id="securityPage" class="page" aria-label="Security" hidden>
+          <div class="verdict" id="verdict" data-state="run">
+            <span class="mark"
+              ><svg><use id="verdictIcon" href="#i-info" /></svg
+            ></span>
+            <div>
+              <h2 id="verdictTitle">Checking…</h2>
+              <p id="verdictTime"></p>
+            </div>
+            <button class="secondary" id="recheck">Run checks again</button>
+          </div>
+          <div class="ledger">
+            <div>
+              <section>
+                <h2>This relay</h2>
+                <div class="checks" id="checksRelay"></div>
+              </section>
+              <section>
+                <h2>Your identity</h2>
+                <div class="checks" id="checksIdentity"></div>
+              </section>
+              <section>
+                <h2>This app</h2>
+                <div class="checks" id="checksClient"></div>
+              </section>
+            </div>
+            <div>
+              <section>
+                <h2>Storage you are using</h2>
+                <div id="usage"></div>
+              </section>
+              <section>
+                <h2>People you have paired with</h2>
+                <p class="hint">You will be warned if the keys behind one of these names change.</p>
+                <div id="contacts"></div>
+              </section>
+              <section>
+                <h2>Recent verification results</h2>
+                <div id="activity"></div>
+              </section>
+            </div>
+          </div>
         </section>
       </section>
       <footer>
-        <span>PairRight Relay · Self-hosted</span>
+        <span id="version">PairRight Relay</span>
         <button class="quiet" id="authority">Relay fingerprint</button>
       </footer>
     </main>

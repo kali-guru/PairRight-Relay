@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
+relay/static/vendor/** -diff linguist-vendored
+package-lock.json -diff

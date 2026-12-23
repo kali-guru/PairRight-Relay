@@ -147,6 +147,7 @@ def anchor():
         root=current_app.config["ROOT_KEY"],
         authority=encode(current_app.config["AUTHORITY"]),
         enrollment=current_app.config["ENROLLMENT"],
+        origin=current_app.config["ORIGIN"],
         limits={"transfer": bounds.transfer, "files": MAX_FILES, "chunk": CHUNK},
     )
 

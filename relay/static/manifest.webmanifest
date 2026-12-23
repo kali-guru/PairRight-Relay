@@ -1,0 +1,22 @@
+{
+  "name": "PairRight Relay",
+  "short_name": "PairRight",
+  "description": "Send files and messages with end-to-end encryption and check who receives them.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eaf1ee",
+  "theme_color": "#eaf1ee",
+  "categories": ["utilities", "security"],
+  "icons": [
+    { "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    {
+      "src": "/static/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

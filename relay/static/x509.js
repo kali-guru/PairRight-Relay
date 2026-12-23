@@ -194,6 +194,11 @@ export async function checkPair(rootSpki, record) {
   return { signing, wrapping };
 }
 
+export const serialOf = (id, wrap = false) => {
+  const text = (BigInt("0x" + id) + (wrap ? 1n << 128n : 0n)).toString(16);
+  return text.length % 2 ? "0" + text : text;
+};
+
 // The account id behind either certificate of a pair, for a live status check.
 export function accountId(cert) {
   const value = BigInt("0x" + cert.serial) & ((1n << 128n) - 1n);

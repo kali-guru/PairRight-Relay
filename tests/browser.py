@@ -59,7 +59,7 @@ def pair_and_send(sender, receiver, root, direct=False):
     sender.click("#approve")
     expect(sender.locator("#note")).to_contain_text("Encrypted and sent", timeout=20000)
     expect(receiver.locator("#count")).to_have_text("1", timeout=12000)
-    receiver.get_by_role("button", name="Open & verify").first.click(timeout=12000)
+    receiver.get_by_role("button", name="Open and verify").first.click(timeout=12000)
     expect(receiver.locator("#content")).to_contain_text(
         "Signed verification receipt sent."
     )

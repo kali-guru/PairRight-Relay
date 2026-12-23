@@ -393,7 +393,9 @@ def test_browser_policy_on_pages_assets_and_errors(app, url, status):
     assert headers["Referrer-Policy"] == "no-referrer"
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
-    for feature in ("geolocation", "microphone", "camera"):
+    # Only this origin may ask for the camera, to scan pairing codes.
+    assert "camera=(self)" in headers["Permissions-Policy"]
+    for feature in ("geolocation", "microphone", "payment", "usb"):
         assert feature + "=()" in headers["Permissions-Policy"]
 
 
