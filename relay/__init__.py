@@ -1,19 +1,20 @@
 """Application factory for the single-host relay."""
 
 import os
+import re
 import secrets
 import sqlite3
 import threading
 from contextlib import closing
 from pathlib import Path
 
-import click
-from flask import Flask, g, jsonify, render_template, request
+from flask import Flask, Response, g, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import pki
+from . import cli, pki, x509
 from .api import api as routes
-from .api import invalidate
+from .limits import CHUNK, TAG, Limits
 
 
 def connect(path):
@@ -26,13 +27,60 @@ def connect(path):
 def purge_expired(db):
     """Apply the same expiry policy on requests, scheduled runs and manual cleanup."""
     stamp = pki.now()
-    for table in ("sessions", "challenges", "rates", "availability", "offers"):
+    for table in (
+        "sessions",
+        "challenges",
+        "rates",
+        "availability",
+        "offers",
+        "tokens",
+        "applications",
+    ):
         db.execute(f"DELETE FROM {table} WHERE expires<=?", (stamp,))
     return db.execute("DELETE FROM transfers WHERE expires<=?", (stamp,)).rowcount
 
 
+def upgrade(db, root, origin):
+    """Add newer columns in place and certify accounts that predate X.509 support."""
+    for table, columns in {
+        "certs": ("x509_sign TEXT", "x509_wrap TEXT", "ended INTEGER", "reason TEXT"),
+        "challenges": ("wrap TEXT", "secret BLOB"),
+        "transfers": ("bytes INTEGER NOT NULL DEFAULT 0", "plain INTEGER"),
+    }.items():
+        present = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+        for column in columns:
+            if column.split()[0] not in present:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+    db.execute(
+        "UPDATE transfers SET bytes=length(ciphertext) WHERE bytes=0 AND ciphertext IS NOT NULL"
+    )
+    for row in db.execute("SELECT * FROM certs WHERE x509_sign IS NULL").fetchall():
+        pair = x509.issue_pair(root, dict(row), origin)
+        db.execute(
+            "UPDATE certs SET x509_sign=?, x509_wrap=? WHERE id=?",
+            (pair["x509_sign"], pair["x509_wrap"], row["id"]),
+        )
+    db.commit()
+
+
+def read_configuration():
+    enrollment = os.environ.get("PAIRRIGHT_ENROLLMENT") or "open"
+    if enrollment not in ("open", "token", "approval", "closed"):
+        raise RuntimeError(
+            "PAIRRIGHT_ENROLLMENT must be open, token, approval or closed."
+        )
+    origin = os.environ.get("PAIRRIGHT_ORIGIN") or None
+    if origin and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?", origin):
+        raise RuntimeError(
+            "PAIRRIGHT_ORIGIN must be an origin such as https://share.example.org."
+        )
+    return enrollment, origin
+
+
 def create_app(data_dir=None):
     app = Flask(__name__)
+    enrollment, origin = read_configuration()
+    limits = Limits.from_environment()
     folder = Path(data_dir or os.environ.get("PAIRRIGHT_DATA", "data")).resolve()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = folder / "relay.sqlite3"
@@ -55,13 +103,23 @@ def create_app(data_dir=None):
         raise RuntimeError("Use at least 32 bytes for PAIRRIGHT_CA_PASSWORD.")
     root = pki.load_root(folder, password, path.exists())
     (folder / "authority.pem").chmod(0o600)
+    authority = x509.load_authority(folder, root)
     app.config.update(
         MAX_CONTENT_LENGTH=36 * 1024**2,
         DATABASE=path,
         SECURE=os.getenv("PAIRRIGHT_HTTPS") == "1",
         ROOT=root,
         ROOT_KEY=pki.spki(root.public_key()),
+        AUTHORITY=authority.public_bytes(pki.ser.Encoding.DER),
+        FOLDER=folder,
+        LIMITS=limits,
+        ENROLLMENT=enrollment,
+        ORIGIN=origin,
     )
+    if os.getenv("PAIRRIGHT_PROXY") == "1":
+        # Only when a trusted reverse proxy is the sole way to reach this server.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+    uploads = threading.BoundedSemaphore(limits.uploads)
     fingerprint = pki.digest(pki.decode(app.config["ROOT_KEY"]))
     db = connect(path)
     db.executescript(Path(__file__).with_name("schema.sql").read_text())
@@ -71,6 +129,7 @@ def create_app(data_dir=None):
         db.commit()
     elif known[0] != fingerprint:
         raise RuntimeError("The relay database and root key do not match.")
+    upgrade(db, root, origin)
     db.close()
     app.register_blueprint(routes)
 
@@ -84,11 +143,38 @@ def create_app(data_dir=None):
             "Use the PairRight app on this origin.",
             403,
         )
-        pki.require(request.is_json, "Expected JSON.", 415)
-        if not request.path.endswith("/send"):
-            request.max_content_length = 16384
-        g.body = request.get_json()
-        pki.require(type(g.body) is dict, "Expected a JSON object.")
+        upload = request.endpoint in ("api.send", "api.part_upload")
+        if upload:
+            # Bound memory before reading a body. The browser waits and retries.
+            pki.require(
+                uploads.acquire(blocking=False),
+                "The relay is busy with other uploads. Please try again.",
+                503,
+            )
+            g.slot = True
+        if request.endpoint == "api.part_upload":
+            pki.require(
+                request.mimetype == "application/octet-stream",
+                "Expected binary data.",
+                415,
+            )
+            request.max_content_length = CHUNK + TAG
+            # Read the complete body before opening the write transaction.
+            g.part = request.get_data()
+            position = request.headers.get("X-PairRight-Part", "")
+            g.body = {
+                "actor": request.headers.get("X-PairRight-Actor"),
+                "id": request.headers.get("X-PairRight-Transfer"),
+                "position": int(position)
+                if re.fullmatch("[0-9]{1,6}", position, re.ASCII)
+                else None,
+            }
+        else:
+            pki.require(request.is_json, "Expected JSON.", 415)
+            if not upload:
+                request.max_content_length = 16384
+            g.body = request.get_json()
+            pki.require(type(g.body) is dict, "Expected a JSON object.")
         g.db = connect(path)
         # Authorize and change state in one transaction, including single-use codes.
         g.db.execute("BEGIN IMMEDIATE")
@@ -117,6 +203,8 @@ def create_app(data_dir=None):
 
     @app.teardown_request
     def close_db(exc):
+        if g.pop("slot", False):
+            uploads.release()
         if "db" in g:
             g.db.close()
 
@@ -136,33 +224,30 @@ def create_app(data_dir=None):
     def health():
         return jsonify(status="ok")
 
-    @app.cli.command("revoke")
-    @click.argument("name")
-    def revoke(name):
-        """Disable a lost or compromised identity and clear its transfers."""
-        with closing(connect(path)) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            cert = db.execute(
-                "SELECT id FROM certs WHERE name=? AND state='active'", (name,)
-            ).fetchone()
-            if not cert:
-                raise click.ClickException("No active identity with that name.")
-            invalidate(db, cert["id"], "revoked")
-        click.echo("Identity revoked.")
-
-    @app.cli.command("fingerprint")
-    def print_fingerprint():
-        """Display the trust anchor for out-of-band comparison."""
-        click.echo(fingerprint)
-
-    @app.cli.command("purge")
-    def purge():
-        """Remove expired temporary records even on an idle installation."""
-        with closing(connect(path)) as db, db:
-            count = purge_expired(db)
-        click.echo(
-            f"Removed {count} expired transfers and cleared expired temporary records."
+    @app.get("/pki/authority.crt")
+    def authority_certificate():
+        """The root certificate for standard tools. Compare its key fingerprint first."""
+        return Response(
+            authority.public_bytes(pki.ser.Encoding.PEM),
+            mimetype="application/x-pem-file",
         )
+
+    crl = {}
+    crl_lock = threading.Lock()
+
+    @app.get("/pki/authority.crl")
+    def authority_crl():
+        with closing(connect(path)) as db, crl_lock:
+            rows = db.execute(
+                "SELECT id,ended,reason FROM certs WHERE state!='active' AND end+?>? ORDER BY rowid",
+                (30 * 86400, pki.now()),
+            ).fetchall()
+            key = (pki.now() // 60, len(rows), rows[-1]["id"] if rows else None)
+            if crl.get("key") != key:
+                crl.update(key=key, der=x509.revocation_list(root, rows))
+            return Response(crl["der"], mimetype="application/pkix-crl")
+
+    cli.register(app, connect, purge_expired)
 
     if os.getenv("PAIRRIGHT_SWEEP") == "1":
         # In the single-worker container, also purge on idle installations.

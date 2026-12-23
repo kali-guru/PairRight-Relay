@@ -6,6 +6,13 @@ services:
     environment:
       PAIRRIGHT_HTTPS: "1"
       PAIRRIGHT_CA_PASSWORD: ${PAIRRIGHT_CA_PASSWORD:?Set a random CA password in .env}
+      PAIRRIGHT_ORIGIN: https://${RELAY_DOMAIN:?Set the public relay domain in .env}
+      PAIRRIGHT_PROXY: "1"
+      PAIRRIGHT_ENROLLMENT: ${PAIRRIGHT_ENROLLMENT:-open}
+      PAIRRIGHT_MAX_STORAGE_MB: ${PAIRRIGHT_MAX_STORAGE_MB:-2048}
+      PAIRRIGHT_ACCOUNT_STORAGE_MB: ${PAIRRIGHT_ACCOUNT_STORAGE_MB:-512}
+      PAIRRIGHT_MAX_TRANSFER_MB: ${PAIRRIGHT_MAX_TRANSFER_MB:-256}
+      PAIRRIGHT_MAX_ACCOUNTS: ${PAIRRIGHT_MAX_ACCOUNTS:-500}
     volumes:
       - identities:/data
     read_only: true
@@ -15,6 +22,14 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    mem_limit: 768m
+    cpus: 2
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped

@@ -1,14 +1,17 @@
-import { fileViewer, sendWithProgress, sizeLabel } from "./files.js";
+import { fileViewer, sendPart, sendWithProgress, sizeLabel } from "./files.js";
 import {
   generate,
   unlock,
   identify,
   trust,
   seal,
+  sealParts,
+  pack,
+  CHUNK,
+  pairingDigits,
   openPackage,
   verifyReceipt,
   fingerprint,
-  hash,
   fileHeader,
 } from "./crypto.js";
 
@@ -20,6 +23,7 @@ let me,
   outgoing,
   incoming,
   snapshot,
+  limits = { transfer: 25 * 1024 ** 2 },
   selected = [];
 let urls = [],
   polling = false,
@@ -108,8 +112,9 @@ $("detail").onclose = () => {
   for (const url of urls) URL.revokeObjectURL(url);
   urls = [];
 };
-function keepURL(bytes, mime) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+function keepURL(content, mime) {
+  const blob = content instanceof Blob ? content : new Blob([content]);
+  const url = URL.createObjectURL(blob.slice(0, blob.size, mime));
   urls.push(url);
   return url;
 }
@@ -206,7 +211,8 @@ on("authority", async () => {
 });
 
 on("login", async () => {
-  const { root } = await api("root");
+  const { root, limits: bounds } = await api("root");
+  limits = bounds;
   const name = $("name").value,
     password = $("password").value;
   let vault, keys, cert;
@@ -387,7 +393,7 @@ function certificateTools() {
     }
     try {
       const cert = JSON.parse(await file.text());
-      await trust(me.root, cert, cert.id, api);
+      await trust(me.root, cert, cert.id, api, { imported: true });
       if (version === attempt)
         result.textContent = "Valid certificate for @" + cert.name + " until " + time(cert.end) + ".";
     } catch {
@@ -456,8 +462,7 @@ function showSelection() {
       const preview = click(
         "Preview",
         async () => {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          const viewer = await fileViewer({ name: file.name, bytes }, 0, keepURL);
+          const viewer = await fileViewer({ name: file.name, blob: file }, 0, keepURL);
           modal("File preview", node("p", "This file is still on your device."), viewer);
         },
         "quiet preview",
@@ -481,7 +486,7 @@ function addFiles(files) {
   if (!files.length || working) return;
   try {
     const batch = [...selected, ...files];
-    fileHeader(batch);
+    fileHeader(batch, limits.transfer);
     selected = batch;
     showSelection();
     notify("");
@@ -592,6 +597,22 @@ on("cancel", () => cancelTransfer(outgoing.id));
 on("leave", () => cancelTransfer(incoming.id));
 $("matched").onchange = () => ($("approve").disabled = !$("matched").checked || working);
 
+async function deliver(entry, peer, item, report) {
+  const plain = pack(item, limits.transfer);
+  let packet, result;
+  if (plain.size <= CHUNK) {
+    packet = await seal(me, entry, peer, plain, api);
+    result = await sendWithProgress(packet, me.cert.id, report);
+  } else {
+    await api("begin", { id: entry.id, recipient: entry.recipient, size: plain.size });
+    packet = await sealParts(me, entry, peer, plain, api, async (position, bytes, count) => {
+      const progress = (share) => report((position + share) / count);
+      return (await sendPart(entry.id, me.cert.id, position, bytes, progress)).digest;
+    });
+    result = await api("finish", packet);
+  }
+  if (packet.digest !== result.digest) throw new Error("Relay returned an unexpected digest.");
+}
 on("approve", async () => {
   if (!$("matched").checked || !outgoing?.peer) throw new Error("Compare the pairing digits first.");
   const { item, entry, peer } = outgoing;
@@ -601,13 +622,12 @@ on("approve", async () => {
   $("matched").disabled = true;
   $("cancel").disabled = true;
   try {
-    const packet = await seal(me, entry, peer, item, api);
-    const result = await sendWithProgress(packet, me.cert.id, (percent) => {
+    await deliver(entry, peer, item, (share) => {
+      const percent = Math.floor(100 * share);
       $("progress").value = percent;
       $("progressText").textContent =
         percent === 100 ? "Confirming delivery…" : "Uploading encrypted package · " + percent + "%";
     });
-    if (packet.digest !== result.digest) throw new Error("Relay returned an unexpected digest.");
     resetComposer(true);
     notify("Encrypted and sent to @" + peer.name + ". Check Sent history for their signed receipt.");
     await refresh();
@@ -694,15 +714,7 @@ async function compare(entry, peer) {
   const sender = entry.sender === me.cert.id;
   await trust(me.root, peer, sender ? entry.recipient : entry.sender, api);
   const ids = sender ? [me.cert, peer] : [peer, me.cert];
-  const input = JSON.stringify([
-    "pairright/1",
-    "compare",
-    entry.id,
-    ...ids.map((c) => [c.id, c.sign, c.wrap]),
-  ]);
-  const digest = await hash(new TextEncoder().encode(input));
-  const digits = String(parseInt(digest.slice(0, 12), 16) % 100000000).padStart(8, "0");
-  return formatted(digits);
+  return formatted(await pairingDigits(entry, ...ids));
 }
 async function updatePairing({ entries, certificates, offers }, version) {
   if (outgoing) {
@@ -754,9 +766,19 @@ async function updatePairing({ entries, certificates, offers }, version) {
     show("waiting");
   }
 }
+async function fetchPart(id, position) {
+  const res = await fetch("/api/fetch", {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json", "X-PairRight": "1" },
+    body: JSON.stringify({ actor: me.cert.id, id, position }),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || "Request failed.");
+  return res.arrayBuffer();
+}
 async function view(t) {
   const packet = await api("open", { id: t.id });
-  const item = await openPackage(me, t, packet, api);
+  const item = await openPackage(me, t, packet, api, (position) => fetchPart(t.id, position));
   const contents = [node("p", "Verified sender @" + packet.cert.name + " · " + time(t.sent))];
   let title;
   if (item.text !== undefined) {
@@ -770,7 +792,7 @@ async function view(t) {
       }),
     );
   } else {
-    const files = item.files || [item];
+    const { files } = item;
     title = files.length === 1 ? "Verified file" : files.length + " verified files";
     const views = await Promise.all(
       files.map((file, index) => fileViewer(file, index, keepURL, download)),

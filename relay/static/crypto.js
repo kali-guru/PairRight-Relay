@@ -1,5 +1,7 @@
 // Shared by the browser and the protocol tests. Secret keys and content stay local until sealed.
 // The relay receives public metadata. Each signature has a separate purpose and fixed field order.
+import { checkPair } from "./x509.js";
+
 const subtle = globalThis.crypto.subtle;
 const utf8 = new TextEncoder();
 const text = new TextDecoder("utf-8", { fatal: true });
@@ -17,7 +19,9 @@ function raw(str) {
 }
 const data = (...parts) => utf8.encode(JSON.stringify(["pairright/1", ...parts]));
 const unpack = (bytes) => JSON.parse(text.decode(bytes));
-export const MAX = 25 * 1024 ** 2;
+export const CHUNK = 4 * 1024 ** 2;
+export const TAG = 16;
+export const MAX = 256 * 1024 ** 2;
 export const username = /^[a-z][a-z0-9_]{2,23}$/;
 export const hash = async (bytes) => hex(await subtle.digest("SHA-256", bytes));
 export const fingerprint = (str) => hash(raw(str));
@@ -44,7 +48,9 @@ async function verify(spki, message, signature) {
   check(await subtle.verify(ecdsa, key, raw(signature), message), "Invalid digital signature.");
 }
 
-export async function trust(root, cert, expected, api) {
+// Check the relay record, its X.509 pair and a fresh signed status. Only a record
+// that a person saved from an older version may lack the standard certificates.
+export async function trust(root, cert, expected, api, { imported = false } = {}) {
   check(
     cert && cert.id === expected && /^[a-f0-9]{32}$/.test(cert.id) && username.test(cert.name),
     "Certificate identity mismatch.",
@@ -54,6 +60,7 @@ export async function trust(root, cert, expected, api) {
     data("identity", cert.id, cert.name, cert.start, cert.end, cert.sign, cert.wrap),
     cert.proof,
   );
+  if (!imported || cert.x509_sign) await checkPair(root, cert);
   const now = Date.now() / 1000;
   check(
     cert.state === "active" && cert.start <= now && now < cert.end,
@@ -135,20 +142,38 @@ export async function unlock(vault, root, password) {
   }
 }
 
-export async function identify(api, action, previous, next) {
+// Recover the relay's enrollment secret with the new RSA key and authenticate the
+// account message with it. The secret never leaves Web Crypto.
+async function possession(keys, wrapped, message) {
+  const secret = await subtle.unwrapKey(
+    "raw",
+    raw(wrapped),
+    keys.wrapping,
+    oaep,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return b64(await subtle.sign("HMAC", secret, message));
+}
+
+export async function identify(api, action, previous, next, token) {
   const { root, name } = previous || next;
-  const { nonce } = await api("challenge", { name });
+  const { nonce, wrapped } = await api("challenge", next ? { name, wrap: next.wrap } : { name });
   const message = data("account", root, action, name, nonce, next?.sign || "", next?.wrap || "");
   const payload = { action, name, nonce };
+  if (token) payload.token = token;
   if (previous) payload.proof = await sign(previous.signing, message);
   if (next)
     Object.assign(payload, {
       sign: next.sign,
       wrap: next.wrap,
       newProof: await sign(next.signing, message),
+      wrapProof: await possession(next, wrapped, message),
     });
-  const { cert } = await api("identity", payload);
+  const { cert, pending } = await api("identity", payload);
   if (action === "revoke") return;
+  if (pending) return null;
   const current = next || previous;
   check(
     cert.name === name && current.sign === cert.sign && current.wrap === cert.wrap,
@@ -168,13 +193,14 @@ export const MAX_FILES = 10;
 
 // Keep the original single-file wire format. Multi-file metadata and lengths
 // stay inside the authenticated ciphertext along with the concatenated bytes.
-export function fileHeader(files) {
+export function fileHeader(files, limit = MAX) {
   check(files.length > 0 && files.length <= MAX_FILES, "Choose 1 to 10 files.");
   const total = files.reduce((n, f) => n + f.size, 0);
   check(
-    files.every((f) => f.size > 0 && f.name) && total <= MAX,
-    "Choose non-empty files up to 25 MiB combined.",
+    files.every((f) => f.size > 0 && f.name),
+    "Choose non-empty files.",
   );
+  check(total <= limit, "These files are larger than this relay allows.");
   const meta =
     files.length === 1
       ? { type: "file", name: files[0].name }
@@ -184,75 +210,91 @@ export function fileHeader(files) {
   return { encoded, total };
 }
 
-async function pack(item) {
-  const isText = typeof item === "string";
-  const files = isText ? [] : Array.isArray(item) ? item : [item];
-  const message = isText ? utf8.encode(item) : null;
-  const { encoded, total } = isText
-    ? { encoded: utf8.encode(JSON.stringify({ type: "text" })), total: message.length }
-    : fileHeader(files);
-  if (isText) check(total > 0 && total <= 64000, "Choose a non-empty message within the size limit.");
-  const plain = new Uint8Array(4 + encoded.length + total);
-  new DataView(plain.buffer).setUint32(0, encoded.length);
-  plain.set(encoded, 4);
-  let offset = 4 + encoded.length;
-  if (isText) plain.set(message, offset);
-  for (const file of files) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    check(bytes.length === file.size, "File changed. Select it again.");
-    plain.set(bytes, offset);
-    offset += bytes.length;
+// Text, or files behind lazy Blob slices. Large files are read one part at a time.
+export function pack(item, limit) {
+  if (typeof item === "string") {
+    const message = utf8.encode(item);
+    check(
+      message.length > 0 && message.length <= 64000,
+      "Choose a non-empty message within the size limit.",
+    );
+    return withLength(utf8.encode(JSON.stringify({ type: "text" })), [message]);
   }
-  return plain;
+  const files = Array.isArray(item) ? item : [item];
+  return withLength(fileHeader(files, limit).encoded, files);
+}
+function withLength(meta, contents) {
+  const length = new Uint8Array(4);
+  new DataView(length.buffer).setUint32(0, meta.length);
+  return new Blob([length, meta, ...contents]);
 }
 
-function filePart(name, bytes) {
-  check(
-    typeof name === "string" && name.length > 0 && bytes.length > 0 && bytes.length <= MAX,
-    "Invalid file metadata.",
-  );
-  return { name: name.replace(/[/\\\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, "_"), bytes };
+function safeName(name) {
+  check(typeof name === "string" && name.length > 0, "Invalid file metadata.");
+  return name.replace(/[/\\\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, "_");
 }
 
-export function unpackContent(meta, bytes) {
-  if (meta?.type === "text") {
-    check(bytes.length <= 64000, "Message too long.");
-    return { text: text.decode(bytes) };
+// Decide every file boundary before releasing any of the content.
+export function layout(meta, total) {
+  if (meta?.type === "file") {
+    check(total > 0 && total <= MAX, "Invalid file size.");
+    return [{ name: safeName(meta.name), start: 0, end: total }];
   }
-  if (meta?.type === "file") return filePart(meta.name, bytes);
   check(
     meta?.type === "files" &&
       Array.isArray(meta.files) &&
       meta.files.length >= 2 &&
       meta.files.length <= MAX_FILES &&
-      bytes.length <= MAX,
+      total <= MAX,
     "Invalid file list.",
   );
   let offset = 0;
   const files = meta.files.map((entry) => {
     const size = entry?.size;
-    check(Number.isSafeInteger(size) && size > 0 && size <= bytes.length - offset, "Invalid file size.");
-    const file = filePart(entry.name, bytes.subarray(offset, offset + size));
+    check(Number.isSafeInteger(size) && size > 0 && size <= total - offset, "Invalid file size.");
+    const file = { name: safeName(entry.name), start: offset, end: offset + size };
     offset += size;
     return file;
   });
-  check(offset === bytes.length, "Unexpected trailing file data.");
-  return { files };
+  check(offset === total, "Unexpected trailing file data.");
+  return files;
 }
 
-export async function seal(me, t, recipient, item, api) {
+export async function unpackBlob(plain) {
+  const length = new DataView(await plain.slice(0, 4).arrayBuffer()).getUint32(0);
+  check(length <= 2048 && length + 4 < plain.size, "Malformed content.");
+  const meta = unpack(await plain.slice(4, 4 + length).arrayBuffer());
+  const content = plain.slice(4 + length);
+  if (meta?.type === "text") {
+    check(content.size <= 64000, "Message too long.");
+    return { text: text.decode(await content.arrayBuffer()) };
+  }
+  return {
+    files: layout(meta, content.size).map(({ name, start, end }) => ({
+      name,
+      blob: content.slice(start, end),
+    })),
+  };
+}
+
+async function contentKey(me, t, recipient, api) {
   check(me.cert.id === t.sender && t.sender !== t.recipient, "Unexpected sender.");
   await trust(me.root, recipient, t.recipient, api);
-  const plain = await pack(item);
   const wrapping = await subtle.importKey("spki", raw(recipient.wrap), oaep, false, ["wrapKey"]);
   check(wrapping.algorithm.modulusLength === 3072, "Invalid encryption certificate.");
   const key = await subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
-  const wrapped = b64(await subtle.wrapKey("raw", key, wrapping, oaep));
+  return { key, wrapped: b64(await subtle.wrapKey("raw", key, wrapping, oaep)) };
+}
+
+export async function seal(me, t, recipient, item, api) {
+  const plain = item instanceof Blob && !(item instanceof File) ? item : pack(item);
+  check(plain.size <= CHUNK, "Send this content in parts.");
+  const { key, wrapped } = await contentKey(me, t, recipient, api);
   const iv = random(12);
   const encrypted = await subtle.encrypt(
     { name: "AES-GCM", iv, additionalData: data("content", ...header(t)) },
     key,
-    plain,
+    await readSlice(plain, 0, plain.size),
   );
   const envelope = {
     id: t.id,
@@ -265,7 +307,89 @@ export async function seal(me, t, recipient, item, api) {
   return { ...envelope, ciphertext: b64(encrypted) };
 }
 
-export async function openPackage(me, expected, t, api) {
+async function readSlice(blob, start, end) {
+  try {
+    const bytes = await blob.slice(start, end).arrayBuffer();
+    check(bytes.byteLength === end - start, "File changed. Select it again.");
+    return bytes;
+  } catch {
+    throw new Error("File changed. Select it again.");
+  }
+}
+
+// One fresh key encrypts one transfer. The counter gives every part its own IV, and the
+// additional data binds position and count, so parts cannot move, repeat or go missing.
+function partCipher(t, iv, position, count) {
+  const unique = iv.slice();
+  new DataView(unique.buffer).setUint32(8, position);
+  return {
+    name: "AES-GCM",
+    iv: unique,
+    additionalData: data("part", ...header(t), position, count),
+  };
+}
+const partsDigest = (size, digests) => hash(data("parts", CHUNK, size, digests));
+
+export async function sealParts(me, t, recipient, plain, api, upload) {
+  const { key, wrapped } = await contentKey(me, t, recipient, api);
+  const iv = random(12);
+  iv.fill(0, 8);
+  const count = Math.ceil(plain.size / CHUNK);
+  const digests = [];
+  for (let i = 0; i < count; i++) {
+    const bytes = await readSlice(plain, i * CHUNK, Math.min(plain.size, (i + 1) * CHUNK));
+    const encrypted = await subtle.encrypt(partCipher(t, iv, i, count), key, bytes);
+    const digest = await hash(encrypted);
+    check((await upload(i, encrypted, count)) === digest, "Relay returned an unexpected digest.");
+    digests.push(digest);
+  }
+  const envelope = {
+    id: t.id,
+    recipient: t.recipient,
+    iv: b64(iv),
+    wrapped,
+    digest: await partsDigest(plain.size, digests),
+  };
+  envelope.signature = await sign(me.signing, evidence({ ...envelope, sender: t.sender }));
+  return envelope;
+}
+
+function openKey(me, t) {
+  return subtle.unwrapKey("raw", raw(t.wrapped), me.wrapping, oaep, { name: "AES-GCM" }, false, [
+    "decrypt",
+  ]);
+}
+
+async function openParts(me, t, download) {
+  const { chunk, size, digests } = t.parts;
+  check(
+    chunk === CHUNK &&
+      Number.isSafeInteger(size) &&
+      size > 5 &&
+      size <= MAX + 4096 &&
+      Array.isArray(digests) &&
+      digests.length === Math.ceil(size / CHUNK) &&
+      digests.every((d) => /^[0-9a-f]{64}$/.test(d)) &&
+      (await partsDigest(size, digests)) === t.digest,
+    "The encrypted content has changed.",
+  );
+  await verify(t.cert.sign, evidence(t), t.signature);
+  const key = await openKey(me, t);
+  const iv = raw(t.iv);
+  check(iv.length === 12, "Malformed content.");
+  const pieces = [];
+  for (let i = 0; i < digests.length; i++) {
+    const encrypted = await download(i, digests.length);
+    check((await hash(encrypted)) === digests[i], "The encrypted content has changed.");
+    const plain = await subtle.decrypt(partCipher(t, iv, i, digests.length), key, encrypted);
+    pieces.push(new Blob([plain]));
+  }
+  const plain = new Blob(pieces);
+  check(plain.size === size, "Malformed content.");
+  return plain;
+}
+
+export async function openPackage(me, expected, t, api, download) {
   check(
     t.id === expected.id &&
       t.sender === expected.sender &&
@@ -275,29 +399,16 @@ export async function openPackage(me, expected, t, api) {
     "Unexpected transfer.",
   );
   await trust(me.root, t.cert, t.sender, api);
-  const encrypted = raw(t.ciphertext);
-  check((await hash(encrypted)) === t.digest, "The encrypted content has changed.");
-  await verify(t.cert.sign, evidence(t), t.signature);
-  const key = await subtle.unwrapKey(
-    "raw",
-    raw(t.wrapped),
-    me.wrapping,
-    oaep,
-    { name: "AES-GCM" },
-    false,
-    ["decrypt"],
-  );
-  const plain = await subtle.decrypt(
-    { name: "AES-GCM", iv: raw(t.iv), additionalData: data("content", ...header(t)) },
-    key,
-    encrypted,
-  );
-  const length = new DataView(plain).getUint32(0);
-  check(length <= 2048 && length + 4 < plain.byteLength, "Malformed content.");
-  const meta = unpack(new Uint8Array(plain, 4, length));
-  const bytes = new Uint8Array(plain, 4 + length);
-  const result = unpackContent(meta, bytes);
-  return { ...result, receipt: await sign(me.signing, receipt(t)) };
+  let plain;
+  if (t.parts) plain = await openParts(me, t, download);
+  else {
+    const encrypted = raw(t.ciphertext);
+    check((await hash(encrypted)) === t.digest, "The encrypted content has changed.");
+    await verify(t.cert.sign, evidence(t), t.signature);
+    const algorithm = { name: "AES-GCM", iv: raw(t.iv), additionalData: data("content", ...header(t)) };
+    plain = new Blob([await subtle.decrypt(algorithm, await openKey(me, t), encrypted)]);
+  }
+  return { ...(await unpackBlob(plain)), receipt: await sign(me.signing, receipt(t)) };
 }
 
 export async function verifyReceipt(me, t, peer, api) {
@@ -305,4 +416,17 @@ export async function verifyReceipt(me, t, peer, api) {
   await trust(me.root, peer, t.recipient, api);
   await verify(me.cert.sign, evidence(t), t.signature);
   await verify(peer.sign, receipt(t), t.receipt);
+}
+
+// Eight digits for people to compare. Both devices derive them from the same keys.
+export async function pairingDigits(entry, sender, recipient) {
+  const digest = await hash(
+    data("compare", entry.id, ...[sender, recipient].map((c) => [c.id, c.sign, c.wrap])),
+  );
+  return String(parseInt(digest.slice(0, 12), 16) % 100000000).padStart(8, "0");
+}
+
+// A short commitment to the inviting account. A QR code carries it between two screens.
+export async function identityMark(root, cert) {
+  return (await hash(data("mark", root, cert.id, cert.sign, cert.wrap))).slice(0, 32);
 }

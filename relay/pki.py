@@ -10,7 +10,7 @@ import time
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization as ser
-from cryptography.hazmat.primitives.asymmetric import ec, rsa, utils
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa, utils
 
 
 class Rejected(Exception):
@@ -103,6 +103,18 @@ def verify(key, message, signature):
         key.verify(der, message, ec.ECDSA(hashes.SHA256()))
     except InvalidSignature:
         raise Rejected("Signature verification failed.", 403) from None
+
+
+def seal_secret(key, secret):
+    """Encrypt an enrollment secret that only the matching private key can recover."""
+    return encode(
+        key.encrypt(
+            secret,
+            padding.OAEP(
+                mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None
+            ),
+        )
+    )
 
 
 def certificate_frame(cert):

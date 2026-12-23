@@ -3,96 +3,14 @@
 import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from functools import lru_cache
 from secrets import token_bytes
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 from relay import connect, create_app, pki, receipt
 from relay.pki import digest, encode, frame, sign, spki
 
-
-@pytest.fixture
-def app(tmp_path, monkeypatch):
-    monkeypatch.delenv("PAIRRIGHT_CA_PASSWORD", raising=False)
-    monkeypatch.delenv("PAIRRIGHT_HTTPS", raising=False)
-    server = create_app(tmp_path)
-    server.testing = True
-    return server
-
-
-@lru_cache
-def wrapping(name):
-    return spki(
-        rsa.generate_private_key(public_exponent=65537, key_size=3072).public_key()
-    )
-
-
-def signing():
-    return ec.generate_private_key(ec.SECP256R1())
-
-
-class Client:
-    def __init__(self, app, name):
-        self.http = app.test_client()
-        self.name = name
-        self.key = signing()
-        self.root = app.config["ROOT_KEY"]
-        self.id = None
-        self.cert = self.post("identity", **self.identity("create", self.key))["cert"]
-        self.id = self.cert["id"]
-
-    def identity(self, action, new_key=None, wrap=None):
-        nonce = self.post("challenge", name=self.name)["nonce"]
-        a = spki(new_key.public_key()) if new_key else ""
-        b = (wrap or wrapping(self.name)) if new_key else ""
-        body = frame("account", self.root, action, self.name, nonce, a, b)
-        return {
-            "name": self.name,
-            "action": action,
-            "nonce": nonce,
-            "sign": a,
-            "wrap": b,
-            "proof": sign(self.key, body),
-            "newProof": sign(new_key, body) if new_key else "",
-        }
-
-    def post(self, path, status=200, **fields):
-        r = self.http.post(
-            "/api/" + path,
-            json={"actor": self.id, **fields},
-            headers={"X-PairRight": "1"},
-        )
-        assert r.status_code == status, r.get_json()
-        return r.get_json()
-
-    def pair(self, receiver):
-        invite = self.post("invite")
-        assert receiver.post("join", code=invite["code"])["sender"] == self.cert
-        return invite["id"]
-
-    def packet(self, tid, receiver):
-        # Relay performs no client decryption. Browser tests use real ciphertext.
-        iv, wrapped, data = (
-            encode(token_bytes(12)),
-            encode(token_bytes(384)),
-            token_bytes(60),
-        )
-        msg = frame("package", tid, self.id, receiver.id, iv, wrapped, digest(data))
-        return {
-            "id": tid,
-            "recipient": receiver.id,
-            "iv": iv,
-            "wrapped": wrapped,
-            "ciphertext": encode(data),
-            "signature": sign(self.key, msg),
-        }
-
-
-@pytest.fixture
-def users(app):
-    return Client(app, "alice"), Client(app, "bob"), Client(app, "eve")
+from .conftest import Client, signing
 
 
 def test_certificate_authority(app, users):
@@ -235,9 +153,9 @@ def test_rotation_and_retirement(app, users):
     original = alice.id
     alice.pair(bob)
     replacement = signing()
-    new = alice.post(
-        "identity", **alice.identity("rotate", replacement, wrapping("after"))
-    )["cert"]
+    new = alice.post("identity", **alice.identity("rotate", replacement, "after"))[
+        "cert"
+    ]
     assert new["id"] != original
     assert (
         new["sign"] == spki(replacement.public_key())
@@ -256,7 +174,7 @@ def test_rotation_and_retirement(app, users):
 def test_failed_rotation_keeps_original(users):
     alice, bob, _ = users
     alice.pair(bob)
-    payload = alice.identity("rotate", signing(), wrapping("after"))
+    payload = alice.identity("rotate", signing(), "after")
     payload["newProof"] = encode(token_bytes(64))
     alice.post("identity", 403, **payload)
     assert alice.post("list")["entries"]
@@ -276,7 +194,7 @@ def test_revocation(app, users, method):
     alice.post("send", 404, **body)
     bob.post("list", 401)
     bob.post("identity", 403, **bob.identity("unlock"))
-    bob.post("identity", 403, **bob.identity("rotate", signing(), wrapping("after")))
+    bob.post("identity", 403, **bob.identity("rotate", signing(), "after"))
 
 
 def test_expired_certificate_only_renewable_in_grace(users, monkeypatch):
@@ -285,9 +203,9 @@ def test_expired_certificate_only_renewable_in_grace(users, monkeypatch):
     monkeypatch.setattr(pki, "now", lambda: stamp)
     monkeypatch.setattr("relay.api.now", lambda: stamp)
     alice.post("identity", 403, **alice.identity("unlock"))
-    alice.post("identity", **alice.identity("rotate", signing(), wrapping("after")))
+    alice.post("identity", **alice.identity("rotate", signing(), "after"))
     monkeypatch.setattr(pki, "now", lambda: stamp + 31 * 86400)
-    bob.post("identity", 403, **bob.identity("rotate", signing(), wrapping("after2")))
+    bob.post("identity", 403, **bob.identity("rotate", signing(), "after2"))
 
 
 def test_request_policy_and_limits(app):
@@ -422,9 +340,9 @@ def test_only_own_key_history(users):
     original = alice.id
     bob.post("visibility", enabled=True)
     alice.post("request", recipient=bob.id)
-    alice.id = alice.post(
-        "identity", **alice.identity("rotate", signing(), wrapping("after"))
-    )["cert"]["id"]
+    alice.id = alice.post("identity", **alice.identity("rotate", signing(), "after"))[
+        "cert"
+    ]["id"]
     assert not bob.post("list")["offers"]
     keys = alice.post("key-history", name="bob")["keys"]
     assert [(k["id"], k["state"]) for k in keys] == [
@@ -441,10 +359,22 @@ def test_discovery_migration_preserves_pending_invite(app, users):
     alice, bob, _ = users
     invite = alice.post("invite")
     with connect(app.config["DATABASE"]) as db:
-        db.executescript("DROP TABLE offers; DROP TABLE availability;")
+        db.executescript(
+            """DROP TABLE offers; DROP TABLE availability; DROP TABLE parts;
+               ALTER TABLE transfers DROP COLUMN bytes;
+               ALTER TABLE transfers DROP COLUMN plain;
+               ALTER TABLE certs DROP COLUMN x509_sign;
+               ALTER TABLE certs DROP COLUMN x509_wrap;
+               ALTER TABLE certs DROP COLUMN ended;
+               ALTER TABLE certs DROP COLUMN reason;"""
+        )
     replacement = create_app(app.config["DATABASE"].parent)
     assert replacement.config["ROOT_KEY"] == alice.root
-    assert bob.post("join", code=invite["code"])["sender"] == alice.cert
+    sender = bob.post("join", code=invite["code"])["sender"]
+    assert {k: v for k, v in sender.items() if not k.startswith("x509")} == {
+        k: v for k, v in alice.cert.items() if not k.startswith("x509")
+    }
+    assert sender["x509_sign"] and sender["x509_wrap"]
     assert not alice.post("list")["available"]
 
 
@@ -505,7 +435,10 @@ def test_offline_receipt_cli(users, tmp_path, monkeypatch, capsys):
     }
     export = {"version": 1, "root": alice.root, "transfer": transfer}
     for role, client in [("sender", alice), ("recipient", bob)]:
-        export[role] = {k: v for k, v in client.cert.items() if k != "state"}
+        export[role] = {
+            k: client.cert[k]
+            for k in ("name", "id", "sign", "wrap", "proof", "start", "end")
+        }
     path = tmp_path / "receipt.json"
     path.write_text(json.dumps(export))
     root = digest(pki.decode(alice.root))
