@@ -2,7 +2,9 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PAIRRIGHT_DATA=/data PAIRRIGHT_SWEEP=1
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+# Apply current Debian fixes, and leave out the installer that the relay never runs.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir -r requirements.txt && pip uninstall -y pip \
     && useradd --system --uid 10001 --create-home relay \
     && install -d -o relay -g relay -m 0700 /data
 COPY relay/ ./relay/

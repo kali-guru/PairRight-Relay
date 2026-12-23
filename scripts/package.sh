@@ -33,6 +33,8 @@ for arch in amd64 arm64; do
     tar -C "$work" -czf "dist/$name.tar.gz" "$name"
     docker image rm "pairright-relay:$tag" >/dev/null
 done
+python3 scripts/build_client.py --check --archive dist
+python3 scripts/release_manifest.py create dist --image "$image@$digest" --commit "$(git rev-parse HEAD)"
 cd dist
-sha256sum *.tar.gz > SHA256SUMS
+sha256sum *.tar.gz *.tar release-manifest.json > SHA256SUMS
 sha256sum -c SHA256SUMS

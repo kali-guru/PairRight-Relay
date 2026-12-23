@@ -1,0 +1,66 @@
+name: Vulnerability scanning
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    # New advisories appear between commits, so check main every Monday as well.
+    - cron: '17 3 * * 1'
+permissions:
+  contents: read
+jobs:
+  dependencies:
+    name: Python and JavaScript dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Audit Python packages against the PyPI advisory database
+        run: |
+          python -m pip install pip-audit==2.10.1
+          pip-audit --strict -r requirements.txt
+          pip-audit --strict -r requirements-dev.txt
+      - name: Audit vendored JavaScript and compare it with the locked packages
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=moderate
+          sh scripts/vendor.sh --check
+      - name: Review dependency changes in this pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+  container:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker build --pull -t pairright-relay:scan .
+      - name: Scan system and Python packages in the image
+        id: scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: pairright-relay:scan
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: true
+      - name: Show results in the Security tab
+        if: always() && steps.scan.outputs.sarif != '' && github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ steps.scan.outputs.sarif }}
+          category: container

@@ -13,7 +13,7 @@ jobs:
   tests:
     name: Security and quality checks
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -30,8 +30,9 @@ jobs:
       - name: Check dependencies, formatting and code quality
         run: |
           python -m pip check
-          ruff check relay tests configure.py
-          ruff format --check relay tests configure.py
+          ruff check relay tests scripts configure.py
+          ruff format --check relay tests scripts configure.py
+          python scripts/build_client.py --check
           for script in relay/static/*.js tests/*.js; do node --check "$script"; done
       - name: Test security controls, recovery and delivery
         run: |
@@ -49,9 +50,16 @@ jobs:
             test-results.xml
           retention-days: 7
           if-no-files-found: warn
-      - run: node --test tests/client.test.js
+      - run: node --test tests/client.test.js tests/interface.test.js
       - run: python -m playwright install --with-deps chromium
       - run: python -m tests.browser
+      - run: python -m tests.browser_features
+  scan:
+    name: Vulnerability scan
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+      security-events: write
   docker:
     name: Container safeguards and persistence
     runs-on: ubuntu-latest
@@ -65,6 +73,7 @@ jobs:
           sh -n start.sh
           bash -n scripts/package.sh
           bash -n scripts/release-plan.sh
+          sh -n scripts/vendor.sh
       - run: sh start.sh
       - name: Verify runtime restrictions
         run: |
@@ -76,6 +85,9 @@ jobs:
       - name: Check health and persistence across restarts
         run: |
           curl --fail http://127.0.0.1:8080/health
+          python3 scripts/verify_client.py http://127.0.0.1:8080
+          curl --fail -o ca.crt http://127.0.0.1:8080/pki/authority.crt
+          openssl verify -x509_strict -CAfile ca.crt ca.crt
           root=$(docker compose exec -T relay python -m flask --app relay fingerprint)
           test -n "$root"
           docker compose up --force-recreate -d --wait
@@ -103,13 +115,15 @@ jobs:
 
   publish:
     name: Publish the GHCR package
-    needs: [tests, docker]
+    needs: [tests, docker, scan]
     if: github.repository == 'kali-guru/PairRight-Relay' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     outputs:
       tag: ${{ steps.plan.outputs.release }}
       digest: ${{ steps.build.outputs.digest }}
@@ -158,6 +172,14 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: true
           sbom: true
+      - name: Sign build provenance for the image
+        if: steps.plan.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
       - name: Check the published image by digest
         if: steps.plan.outputs.publish == 'true'
         env:
@@ -184,6 +206,8 @@ jobs:
     permissions:
       contents: write
       packages: read
+      id-token: write
+      attestations: write
     env:
       TAG: ${{ needs.publish.outputs.tag }}
       DIGEST: ${{ needs.publish.outputs.digest }}
@@ -208,6 +232,21 @@ jobs:
           tar -xzf "dist/$name.tar.gz" -C "$RUNNER_TEMP"
           PAIRRIGHT_NO_COMPOSE=1 sh "$RUNNER_TEMP/$name/start.sh" --bundle
           curl --fail http://127.0.0.1:8080/health
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the release manifest and verify the signature as a visitor would
+        run: |
+          set -euo pipefail
+          cd dist
+          cosign sign-blob --yes --bundle release-manifest.sigstore.json release-manifest.json
+          cosign verify-blob --bundle release-manifest.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            release-manifest.json
+          python3 ../scripts/release_manifest.py verify .
+      - name: Sign build provenance for the archives
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
       - name: Create the tag and release for this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -215,5 +254,7 @@ jobs:
           set -euo pipefail
           cp "releases/$TAG.md" "$RUNNER_TEMP/notes.md"
           printf '\n**Image digest**\n\n`ghcr.io/kali-guru/pairright-relay@%s`\n' "$DIGEST" >> "$RUNNER_TEMP/notes.md"
+          printf '\n**Client digest**\n\n`%s`\n' "$(jq -er .client dist/release-manifest.json)" >> "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --target "$GITHUB_SHA" --title "PairRight Relay $TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md" dist/*.tar.gz dist/SHA256SUMS
+            --notes-file "$RUNNER_TEMP/notes.md" dist/*.tar.gz dist/*.tar dist/SHA256SUMS \
+            dist/release-manifest.json dist/release-manifest.sigstore.json

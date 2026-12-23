@@ -1,8 +1,11 @@
 """Test the release decisions without a registry, network, or Docker daemon."""
 
+import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -97,3 +100,31 @@ def test_wrong_architecture_stops_before_load(commands):
         ["sh", "start.sh", "--bundle"], cwd=commands, check=False
     ).returncode
     assert "image load" not in (commands / "calls").read_text()
+
+
+def test_release_manifest_detects_changed_downloads(tmp_path):
+    command = [sys.executable, ROOT / "scripts/release_manifest.py"]
+    image = "ghcr.io/kali-guru/pairright-relay@sha256:" + "a" * 64
+    create = [*command, "create", tmp_path, "--image", image, "--commit", "b" * 40]
+    assert subprocess.run(create, check=False).returncode
+    for arch in ("amd64", "arm64"):
+        (tmp_path / f"bundle-{arch}.tar.gz").write_bytes(arch.encode())
+    subprocess.run(create, check=True)
+    manifest = json.loads((tmp_path / "release-manifest.json").read_text())
+    assert manifest["image"] == image and len(manifest["artifacts"]) == 2
+    # People usually download only the archive for their own system.
+    (tmp_path / "bundle-arm64.tar.gz").unlink()
+    verify = [*command, "verify", tmp_path]
+    result = subprocess.run(verify, capture_output=True, text=True, check=True)
+    assert "OK bundle-amd64.tar.gz" in result.stdout
+    assert "arm64" not in result.stdout
+    (tmp_path / "bundle-amd64.tar.gz").write_bytes(b"amd65")
+    assert subprocess.run(verify, check=False).returncode
+
+
+def test_workflow_actions_are_pinned_to_commits():
+    for path in (ROOT / ".github/workflows").glob("*.yml"):
+        for action in re.findall(r"uses: (\S+)", path.read_text()):
+            assert action.startswith("./") or re.search(r"@[0-9a-f]{40}$", action), (
+                action
+            )

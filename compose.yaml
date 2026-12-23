@@ -21,7 +21,6 @@ services:
     cap_drop:
       - ALL
     mem_limit: 768m
-    cpus: 2
     pids_limit: 128
     logging:
       driver: json-file
