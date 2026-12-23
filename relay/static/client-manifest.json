@@ -1,6 +1,6 @@
 {
   "name": "pairright-client",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "algorithm": "sha256",
   "files": {
     "/": "2514428870b4bc766dedf40db1127e900dcb74930bb406578f9aec6a719dbd0d",
@@ -28,6 +28,6 @@
     "/static/vendor/qr-decode.js": "1ef6dd82540ed0c171562b4bb69772f10b65195c2d362b6a2e241e9c210c2e96",
     "/static/vendor/qr.js": "3e3d38c37ecc5691b1edcc5b0dd6882b78280dc7f2130168bd7df074d1b21e47",
     "/static/x509.js": "63463a8a1ebddc3a0b4ed44d334030ef148df4e7b890274797bdde9b1fad7046",
-    "/sw.js": "ec53047c5cf67580b60ff374caec679be7b7fc9327372001d64343535d3b79bd"
+    "/sw.js": "e1dbaef4a8fe3db6040c7ed49959159fed1a9f215cd9047125b2cf0278e21bed"
   }
 }

@@ -1,5 +1,18 @@
 # Release history
 
+## [v0.2.0](https://github.com/kali-guru/PairRight-Relay/releases/tag/v0.2.0)
+
+- Issue standard X.509 certificates for both account keys, with a signed revocation list. Existing accounts receive them during the upgrade.
+- Prove possession of both keys during enrollment. Let operators require single-use tokens or approve each key by fingerprint.
+- Warn when the keys behind a familiar name change, and remember the relay authority from the first use.
+- Pair with a QR code that also commits to the sender's keys.
+- Encrypt files over 4 MiB in separate authenticated parts and raise the default transfer limit to 256 MiB.
+- Bound total storage, free disk space, accounts, transfers and simultaneous uploads.
+- Add a Security page with live verification results.
+- Publish a client bundle with tools to verify a relay's page or replace it with a local copy.
+- Sign release manifests and build provenance. Scan dependencies and the container image on every change and each week.
+- Redesign the interface for phones and desktops with bundled open-source fonts, light and dark themes, English and Nepali, and an installable offline app.
+
 ## [v0.1.1](https://github.com/kali-guru/PairRight-Relay/releases/tag/v0.1.1)
 
 - Run the relay with a read-only container filesystem and a temporary workspace.

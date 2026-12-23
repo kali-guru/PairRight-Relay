@@ -1,7 +1,7 @@
 // Stores the exact app files listed below after checking each SHA-256. Relay responses,
 // keys and transfers are never cached. scripts/build_client.py updates the list.
 /* assets:start */
-const VERSION = "0.1.1-c57cfc048219";
+const VERSION = "0.2.0-c57cfc048219";
 const ASSETS = {
   "/": "2514428870b4bc766dedf40db1127e900dcb74930bb406578f9aec6a719dbd0d",
   "/manifest.webmanifest": "7c27e0aaba2c02b20eaa577a3fed8823727319d7c75786299a0a291aeaad9894",
