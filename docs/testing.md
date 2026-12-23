@@ -4,7 +4,7 @@ Use fresh test accounts and synthetic files. A local two-profile run proves the 
 
 ## Automated checks
 
-Install the development dependencies and run the checks in the README. Each Python test uses temporary SQLite data and test-only keys. The Node tests import the same crypto module as the browser. The browser script starts its own local service and uses isolated profiles at desktop and phone widths.
+Install the development dependencies and run the checks in the README. Each Python test uses temporary SQLite data and test-only keys. The Node tests import the same crypto module as the browser. Both browser scripts start their own local service and use isolated profiles at desktop and phone widths.
 
 | Test | Expected observation | What it checks |
 | --- | --- | --- |
@@ -23,6 +23,14 @@ Install the development dependencies and run the checks in the README. Each Pyth
 | Concurrent claim | Exactly one receiver claims the code | Atomic one-time pairing |
 | Forwarded invitation | The unexpected account receives no content before approval | Sender can stop an unintended transfer |
 | Receipt change or wrong signing key | Online or offline check fails | Acknowledgement is bound to recipient and ciphertext |
+| X.509 chain | OpenSSL accepts both certificates in strict mode and rejects them after revocation. The browser rejects changed bytes, wrong usage, CA flags and unknown critical extensions | Standard certificates and a strict reader |
+| Key possession | Enrollment fails without the RSA private key or with a challenge for another key | Both keys belong to the applicant |
+| Enrollment modes | Tokens work once and only for their name. Approval needs the exact fingerprint | Operator control |
+| Changed keys | A familiar name with new keys causes a warning, and a scanned code with other keys cancels the pairing | Trust on first use |
+| Parts | Reordered, repeated, missing or changed parts are rejected. An 8 MiB file returns with the same digest | Authenticated chunked encryption |
+| Limits | A full account, a full relay, low disk space and too many accounts or uploads are refused before storage | Bounded resources |
+| Changed client | A modified script does not run on a first visit or in an installed app. The verifier reports it | Independent client checks |
+| Translation | Every visible string and relay message has a Nepali entry with the same values | Language coverage |
 | Storage restart | Root stays stable. Missing authority produces a startup error | No silent replacement of the trust anchor |
 
 For a focused demonstration, run these checks.

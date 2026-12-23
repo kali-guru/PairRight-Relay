@@ -10,16 +10,26 @@ Use Python 3.12, Node.js 24 and a fresh virtual environment. From the repository
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/python -m pip check
-.venv/bin/ruff check relay tests configure.py
-.venv/bin/ruff format --check relay tests configure.py
+.venv/bin/ruff check relay tests scripts configure.py
+.venv/bin/ruff format --check relay tests scripts configure.py
+.venv/bin/python scripts/build_client.py --check
 .venv/bin/python -m coverage run --branch --source=relay -m pytest -q
 .venv/bin/python -m coverage report --fail-under=90
-node --test tests/client.test.js
+node --test tests/client.test.js tests/interface.test.js
 .venv/bin/python -m playwright install chromium
 .venv/bin/python -m tests.browser
+.venv/bin/python -m tests.browser_features
 ~~~
 
 Use disposable data for browser and recovery tests. Keep real credentials, private keys, local databases and personal files out of commits, logs and test fixtures.
+
+## Changing the interface
+
+The browser runs the files in relay/static as they are. After changing any of them, the page or `VERSION`, run `python scripts/build_client.py`. It refreshes the digests in the page, the service worker and the client manifest. Tests fail if they are stale.
+
+Write visible text in English and pass it through `t()` or `say()`. Add the same text as a key in relay/static/ne.js with its Nepali translation. A test lists anything missing or unused. Relay error messages are translated the same way.
+
+Use the colour variables at the top of app.css. Pine marks you and apricot marks the other person. Fonts and the QR library come from package-lock.json. To update them, run `npm ci --ignore-scripts`, `sh scripts/vendor.sh` and then the client build.
 
 ## Review and release
 
