@@ -1,7 +1,7 @@
 // Stores the exact app files listed below after checking each SHA-256. Relay responses,
 // keys and transfers are never cached. scripts/build_client.py updates the list.
 /* assets:start */
-const VERSION = "0.2.0-c57cfc048219";
+const VERSION = "0.2.0-dedd2c7c7ddb";
 const ASSETS = {
   "/": "2514428870b4bc766dedf40db1127e900dcb74930bb406578f9aec6a719dbd0d",
   "/manifest.webmanifest": "7c27e0aaba2c02b20eaa577a3fed8823727319d7c75786299a0a291aeaad9894",
@@ -22,9 +22,9 @@ const ASSETS = {
   "/static/security.js": "a29a60d6b023f0eb01ce0b2de19f7a8f2bd683fed43de89dd8038ba129b1cf94",
   "/static/sha256.js": "c2aab0c6340f8715a6b406d78014e404a58d1eb85df1778a9d04336c8bf4d78e",
   "/static/theme.js": "e8d06005ab872bfd1e55f661eccf49c65e9cbecd2eab86d46bfa36722c7ee929",
-  "/static/vendor/anek-devanagari.woff2": "4bdaada4341337f03789937df9dcbc0d848fffb94cf39b763732c9af3dd64e89",
-  "/static/vendor/anek-latin.woff2": "37b52178d8585025a86185e01b6a4bbd80b968c979010b786fa07e7058e99ed5",
-  "/static/vendor/jetbrains-mono.woff2": "18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e",
+  "/static/vendor/anek-devanagari.woff2": "9467aca69e7ca406c5230abf57096cd18137f14c298072c11de3ee61b566c9ae",
+  "/static/vendor/anek-latin.woff2": "b138cf181bfd8e5660ed5b08cd41320abe37c0e1a792da1aa1afa1b3918073c0",
+  "/static/vendor/jetbrains-mono.woff2": "57be6dfa3d6adb461b3d8bba9646b4b8cbd134cd0bb8f5399091c0db7cbaf974",
   "/static/vendor/qr-decode.js": "1ef6dd82540ed0c171562b4bb69772f10b65195c2d362b6a2e241e9c210c2e96",
   "/static/vendor/qr.js": "3e3d38c37ecc5691b1edcc5b0dd6882b78280dc7f2130168bd7df074d1b21e47",
   "/static/x509.js": "63463a8a1ebddc3a0b4ed44d334030ef148df4e7b890274797bdde9b1fad7046"
