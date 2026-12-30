@@ -19,9 +19,9 @@ from werkzeug.serving import make_server
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import build_client  # noqa: E402
-import local_client  # noqa: E402
-import verify_client  # noqa: E402
+import build_client
+import local_client
+import verify_client
 
 
 def serve(server):
@@ -62,7 +62,7 @@ def test_page_uses_only_listed_files_without_inline_code(app):
     inline = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>", page)
     assert inline == ['<script type="importmap">']
     assert not re.search(r"<style|\son\w+=|\sstyle=", page)
-    assert "//" not in re.sub(r"<!--.*?-->|sha384-[^\"]+", "", head, flags=re.S)
+    assert "//" not in re.sub(r"<!--.*?-->|sha384-[^\"]+", "", head, flags=re.DOTALL)
     for line in re.findall(r"<script[^>]*\bsrc=[^>]*>", head):
         assert "integrity=" in line
     pins = json.loads(re.search(r'importmap">(.*?)</script>', head)[1])["integrity"]
@@ -90,7 +90,11 @@ def test_verifier_accepts_release_and_reports_changes(relay, tmp_path):
     assert len(problems) == 2 and "/static/app.js is different." in problems
     command = [sys.executable, "scripts/verify_client.py", relay]
     good = subprocess.run(
-        [*command, "--digest", digest.upper()], cwd=ROOT, capture_output=True, text=True
+        [*command, "--digest", digest.upper()],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert good.returncode == 0 and digest in good.stdout
     wrong = subprocess.run([*command, "--digest", "0" * 64], cwd=ROOT, check=False)
@@ -139,6 +143,7 @@ def test_bundle_is_reproducible_and_rejects_modified_files(tmp_path):
         capture_output=True,
         text=True,
         timeout=20,
+        check=False,
     )
     assert result.returncode == 2 and "app.js does not match" in result.stderr
     shutil.rmtree(folder)

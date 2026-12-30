@@ -67,7 +67,7 @@ def relay_origin(value):
 
 def script_policy(page):
     """The page may run its own files and the one import map that pins them."""
-    maps = re.findall(rb'<script type="importmap">(.*?)</script>', page, re.S)
+    maps = re.findall(rb'<script type="importmap">(.*?)</script>', page, re.DOTALL)
     if len(maps) != 1:
         raise Problem("The page must contain exactly one import map.")
     digest = base64.b64encode(hashlib.sha256(maps[0]).digest()).decode()

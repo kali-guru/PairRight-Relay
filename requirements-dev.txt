@@ -1,5 +1,5 @@
 -r requirements.txt
-pytest==9.1.1
-playwright==1.66.0
-coverage==7.13.2
-ruff==0.14.14
+pytest==9.2.0
+playwright==1.66.1
+coverage==7.18.1
+ruff==0.17.8

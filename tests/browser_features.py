@@ -21,7 +21,7 @@ from relay.limits import CHUNK
 from .browser import PASSPHRASE, register
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import local_client  # noqa: E402
+import local_client
 
 LARGE = bytes(range(256)) * (CHUNK * 2 // 256 + 40)
 

@@ -1,7 +1,7 @@
 """Standard X.509 v3 certificates and a CRL for the same keys and names as the relay records."""
 
 import base64
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -23,7 +23,7 @@ CRL_LIFETIME = 24 * 3600
 
 
 def moment(stamp):
-    return datetime.fromtimestamp(stamp, timezone.utc)
+    return datetime.fromtimestamp(stamp, UTC)
 
 
 def serials(identity):
@@ -34,10 +34,17 @@ def serials(identity):
 
 
 def key_usage(**allowed):
-    names = (
-        "digital_signature content_commitment key_encipherment data_encipherment "
-        "key_agreement key_cert_sign crl_sign encipher_only decipher_only"
-    ).split()
+    names = [
+        "digital_signature",
+        "content_commitment",
+        "key_encipherment",
+        "data_encipherment",
+        "key_agreement",
+        "key_cert_sign",
+        "crl_sign",
+        "encipher_only",
+        "decipher_only",
+    ]
     return x509.KeyUsage(**{name: allowed.get(name, False) for name in names})
 
 
