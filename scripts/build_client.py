@@ -42,7 +42,9 @@ def assets():
 
 
 def replace_block(text, start, end, body):
-    pattern = re.compile(f"({re.escape(start)}\n).*?([ \t]*{re.escape(end)})", re.S)
+    pattern = re.compile(
+        f"({re.escape(start)}\n).*?([ \t]*{re.escape(end)})", re.DOTALL
+    )
     result, count = pattern.subn(lambda m: m[1] + body + m[2], text)
     if count != 1:
         raise SystemExit(f"Expected one {start} block.")

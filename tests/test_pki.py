@@ -66,9 +66,22 @@ def test_openssl_accepts_chain_and_rejects_revoked(app, users, tmp_path):
         for field in ("x509_sign", "x509_wrap"):
             path = tmp_path / f"{user.name}-{field}.pem"
             path.write_text(x509.pem(user.cert[field]))
-            command = "openssl verify -x509_strict -crl_check -CRLfile crl.der -CAfile ca.crt".split()
+            command = [
+                "openssl",
+                "verify",
+                "-x509_strict",
+                "-crl_check",
+                "-CRLfile",
+                "crl.der",
+                "-CAfile",
+                "ca.crt",
+            ]
             results[path.stem] = subprocess.run(
-                [*command, path], cwd=tmp_path, capture_output=True, text=True
+                [*command, path],
+                cwd=tmp_path,
+                capture_output=True,
+                text=True,
+                check=False,
             )
     for field in ("x509_sign", "x509_wrap"):
         assert results["alice-" + field].returncode == 0, results["alice-" + field]

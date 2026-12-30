@@ -141,7 +141,10 @@ def handler(relay, files):
                 for cookie in response.headers.get_all("Set-Cookie") or []:
                     # Loopback pages use http, where some browsers drop Secure cookies.
                     extra.append(
-                        ("Set-Cookie", re.sub(r";\s*Secure", "", cookie, flags=re.I))
+                        (
+                            "Set-Cookie",
+                            re.sub(r";\s*Secure", "", cookie, flags=re.IGNORECASE),
+                        )
                     )
                 kind = response.headers.get("Content-Type", "application/octet-stream")
                 self.reply(response.status, data, kind, extra)

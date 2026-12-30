@@ -86,7 +86,7 @@ def test_changed_missing_or_resized_parts_fail(users):
 
 def test_abandoned_upload_is_removed(app, users, monkeypatch):
     alice, bob, _ = users
-    body, _ = alice.send_parts(bob, SIZE)
+    _body, _ = alice.send_parts(bob, SIZE)
     stamp = pki.now()
     monkeypatch.setattr(pki, "now", lambda: stamp + 3601)
     app.test_cli_runner().invoke(args=["purge", "--compact"])
